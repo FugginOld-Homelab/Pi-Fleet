@@ -141,20 +141,31 @@ HOSTPORT=$(sed -E 's#^rest:https?://([^@]*@)?([^/]+)/.*#\2#' <<<"$RESTIC_REPOSIT
 if ! curl -s -o /dev/null --max-time 10 "http://$HOSTPORT/"; then
   fail "backup receiver not reachable at $HOSTPORT (is the rest-server container on Golem running?)"
 fi
-if ! restic cat config >/dev/null 2> >(mask >>"$LOG"); then
+if ! restic cat config >/dev/null 2>"$STATE/restic.err"; then
+  mask <"$STATE/restic.err" >>"$LOG"
   log "repository not found, initialising"
   restic init 2>&1 | mask >>"$LOG"; [ "${PIPESTATUS[0]}" = 0 ] || fail "cannot reach or create the repository at $HOSTPORT"
 fi
 
-# 5. Backup
-log "backing up"
+# 5. Backup (paths that don't exist are dropped, so one missing folder can't fail the whole run)
 EXCL=(); for e in ${BACKUP_EXCLUDES:-}; do EXCL+=(--exclude "$e"); done
+PATHS=()
 # BACKUP_PATHS / DOCKER_PATHS are word-split on purpose (paths must not contain spaces)
 # shellcheck disable=SC2086
-SUMMARY=$(restic backup --json --tag Pi-Fleet --host "$(hostname)" "${EXCL[@]}" \
-  $BACKUP_PATHS $DOCKER_PATHS /usr/local/sbin/Pi-Fleet-backup "$STAGE" \
-  2> >(mask >>"$LOG") | grep '"message_type":"summary"' | tail -1)
-[ -n "$SUMMARY" ] || fail "restic backup failed (see $LOG)"
+for p in $BACKUP_PATHS $DOCKER_PATHS /usr/local/sbin/Pi-Fleet-backup "$STAGE"; do
+  if [ -e "$p" ]; then PATHS+=("$p"); else log "skipping missing path: $p"; fi
+done
+log "backing up: ${PATHS[*]}"
+restic backup --json --tag Pi-Fleet --host "$(hostname)" "${EXCL[@]}" "${PATHS[@]}" \
+  >"$STATE/restic.out" 2>"$STATE/restic.err"
+rc=$?
+# restic --json reports errors as JSON lines on stderr; keep them readable and without secrets
+mask <"$STATE/restic.err" | grep -v '"message_type":"status"' | tail -40 >>"$LOG"
+SUMMARY=$(grep '"message_type":"summary"' "$STATE/restic.out" | tail -1)
+rm -f "$STATE/restic.out" "$STATE/restic.err"
+# exit 3 = snapshot made but some files couldn't be read (they're listed above): still a usable backup
+[ -n "$SUMMARY" ] || fail "restic backup failed with exit code $rc (see $LOG)"
+[ "$rc" = 3 ] && log "warning: some files could not be read (see above)"
 log "snapshot done: $SUMMARY"
 
 # 6. Weekly integrity check (Sundays): structure plus a 5% sample of the data
