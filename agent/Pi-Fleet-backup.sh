@@ -55,10 +55,20 @@ PY
 fail() { log "FAILED: $1"; write_status error "$1"; exit 1; }
 
 [ -r "$CONF" ] || fail "$CONF is missing (sudo ./agent/install-agent.sh --backup daily creates it)"
-set -a
-# shellcheck source=/dev/null
-. "$CONF"
-set +a
+# Read KEY=value lines without executing anything: values may contain spaces, $, quotes or backticks.
+while IFS= read -r line || [ -n "$line" ]; do
+  line="${line#"${line%%[![:space:]]*}"}"          # trim leading blanks
+  case "$line" in ''|'#'*) continue ;; esac
+  key="${line%%=*}"; val="${line#*=}"
+  [[ "$key" =~ ^[A-Za-z_][A-Za-z0-9_]*$ ]] && [ "$key" != "$line" ] || continue
+  if [[ "$val" =~ ^\"(.*)\"[[:space:]]*(#.*)?$ ]] || [[ "$val" =~ ^\'(.*)\'[[:space:]]*(#.*)?$ ]]; then
+    val="${BASH_REMATCH[1]}"                       # quoted value
+  else
+    val="${val%%[[:space:]]#*}"                    # unquoted: drop a trailing " # comment"
+    val="${val%"${val##*[![:space:]]}"}"           # and trailing blanks
+  fi
+  export "$key=$val"
+done <"$CONF"
 case "${RESTIC_REPOSITORY:-}" in ""|*USER:PASS*|*100.x.y.z*) fail "set RESTIC_REPOSITORY in $CONF" ;; esac
 if [ -n "${RESTIC_REST_USERNAME:-}" ] && [ -z "${RESTIC_REST_PASSWORD:-}" ]; then fail "set RESTIC_REST_PASSWORD in $CONF"; fi
 [ -n "${RESTIC_PASSWORD:-}" ] && [ "${RESTIC_PASSWORD}" != "change-me" ] || fail "set RESTIC_PASSWORD in $CONF"
@@ -148,7 +158,7 @@ if ! restic cat config >/dev/null 2>"$STATE/restic.err"; then
 fi
 
 # 5. Backup (paths that don't exist are dropped, so one missing folder can't fail the whole run)
-EXCL=(); for e in ${BACKUP_EXCLUDES:-}; do EXCL+=(--exclude "$e"); done
+EXCL=(); set -f; for e in ${BACKUP_EXCLUDES:-}; do EXCL+=(--exclude "$e"); done; set +f   # patterns go to restic as written
 PATHS=()
 # BACKUP_PATHS / DOCKER_PATHS are word-split on purpose (paths must not contain spaces)
 # shellcheck disable=SC2086
