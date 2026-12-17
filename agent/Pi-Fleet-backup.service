@@ -6,6 +6,8 @@ After=network-online.target tailscaled.service docker.service
 [Service]
 Type=oneshot
 ExecStart=/usr/local/sbin/Pi-Fleet-backup
+# restic's local index cache (makes later runs faster); systemd gives the job no $HOME
+Environment=RESTIC_CACHE_DIR=/var/cache/Pi-Fleet/restic
 Nice=10
 IOSchedulingClass=idle
 TimeoutStartSec=2h
