@@ -92,7 +92,21 @@ The stack goes to `/mnt/user/appdata/Pi-Fleet` on Unraid (whose `/opt` is in RAM
 3. `docker compose up -d`, then open `http://<host>:8821`.
 
 The page has **no login**. Keep port 8821 on the LAN / tailnet; don't forward it from the internet.
-To reach it remotely, use Tailscale, or put it behind Nginx Proxy Manager with an access list.
+
+### On a VPS (next to vpsdashboard)
+
+Use the Pis' Tailscale addresses in `nodes.json`, keep the port on localhost and publish it on the tailnet only:
+
+```bash
+# .env
+PI_FLEET_BIND=127.0.0.1
+# then
+docker compose up -d
+tailscale serve --bg --http=8821 http://127.0.0.1:8821
+```
+
+Docker-published ports bypass ufw, so never leave `PI_FLEET_BIND=0.0.0.0` on a public host. If your tailnet
+policy limits what the VPS may reach, grant it TCP 8822 (agents) and the Pi-hole web port (8811) on the Pis.
 
 ### Pause button (optional)
 

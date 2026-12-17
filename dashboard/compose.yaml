@@ -16,8 +16,11 @@ services:
       - NODES_FILE=/config/nodes.json
       - DATA_DIR=/data
     ports:
-      # LAN/tailnet only. Don't forward this port from the internet: the dashboard has no login.
-      - "${PI_FLEET_PORT:-8821}:8821"
+      # The dashboard has no login. On a home host, 0.0.0.0 (LAN) is fine. On a VPS set
+      # PI_FLEET_BIND=127.0.0.1 in .env and publish it on the tailnet only:
+      #   tailscale serve --bg --http=8821 http://127.0.0.1:8821
+      # (Docker-published ports bypass ufw, so a firewall rule alone won't hide 0.0.0.0.)
+      - "${PI_FLEET_BIND:-0.0.0.0}:${PI_FLEET_PORT:-8821}:8821"
     volumes:
       - ./app:/app:ro
       - ./nodes.json:/config/nodes.json:ro
