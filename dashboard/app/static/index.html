@@ -1,0 +1,508 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>__SITE_NAME__</title>
+<link rel="icon" href="/icon.svg" type="image/svg+xml">
+<link rel="manifest" href="/manifest.webmanifest">
+<meta name="theme-color" content="#191919">
+<style>
+:root {
+  color-scheme: light;
+  --page: #f9f9f9; --surface: #ffffff; --ink: #191919; --ink-2: #666666;
+  --grid: #e7e7e7; --axis: #c2c2c2; --border: rgba(11,11,11,0.10); --wash: rgba(11,11,11,0.04);
+  --s1: #257de0; --s2: #f47230; --s3: #00b894;
+  --good: #0aac23; --warning: #fbb315; --serious: #f18a59; --critical: #dc3c3d;
+}
+@media (prefers-color-scheme: dark) {
+  :root:where(:not([data-theme="light"])) {
+    color-scheme: dark;
+    --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+    --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+    --s1: #338ced; --s2: #e76624; --s3: #00a888;
+  }
+}
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --page: #0b0b0b; --surface: #191919; --ink: #efefef; --ink-2: #9c9c9c;
+  --grid: #303030; --axis: #474747; --border: rgba(255,255,255,0.10); --wash: rgba(255,255,255,0.05);
+  --s1: #338ced; --s2: #e76624; --s3: #00a888;
+}
+* { box-sizing: border-box; }
+body { margin: 0; background: var(--page); color: var(--ink); font: 14px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif; }
+header { display: flex; align-items: center; gap: 10px 16px; flex-wrap: wrap; padding: 14px max(16px, env(safe-area-inset-left, 0px));
+  border-bottom: 1px solid var(--border); background: var(--surface); }
+header h1 { font-size: 18px; margin: 0; font-weight: 650; }
+.meta { color: var(--ink-2); font-size: 13px; }
+.spacer { flex: 1; }
+button { font: inherit; color: var(--ink); background: var(--surface); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; cursor: pointer; }
+button:hover { background: var(--wash); }
+button:focus-visible, a:focus-visible { outline: 2px solid var(--s1); outline-offset: 2px; }
+button[aria-pressed="true"] { font-weight: 650; box-shadow: inset 0 0 0 1px var(--ink-2); }
+button:disabled { opacity: .5; cursor: default; }
+a { color: var(--s1); }
+main { max-width: 1320px; margin: 0 auto; padding: 20px max(16px, env(safe-area-inset-left, 0px)) 48px; display: flex; flex-direction: column; gap: 16px; }
+.banner { display: none; padding: 10px 14px; border-radius: 10px; border: 1px solid var(--border); background: var(--surface); font-size: 13px; flex-direction: column; gap: 4px; }
+.banner.show { display: flex; }
+.banner.warn { border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
+.banner.bad { border-color: color-mix(in srgb, var(--critical) 60%, transparent); }
+.banner button { all: unset; cursor: pointer; text-align: left; }
+.banner button:hover { text-decoration: underline; }
+.tiles { display: grid; gap: 16px; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); }
+.row-wrap { display: flex; flex-wrap: wrap; gap: 16px; align-items: flex-start; }
+.card { background: var(--surface); border: 1px solid var(--border); border-radius: 12px; padding: 16px; min-width: 0; }
+.card.warn { border-color: color-mix(in srgb, var(--warning) 55%, transparent); }
+.card.bad { border-color: color-mix(in srgb, var(--critical) 60%, transparent); }
+.card h2 { font-size: 14px; font-weight: 650; margin: 0 0 2px; display: flex; gap: 8px; align-items: center; flex-wrap: wrap; }
+.sub { color: var(--ink-2); font-size: 12px; margin: 0 0 12px; }
+.src { font-size: 11px; font-weight: 500; padding: 1px 7px; border-radius: 999px; border: 1px solid var(--border); color: var(--ink-2); }
+.tag { display: inline-block; font-size: 11px; padding: 1px 6px; border-radius: 4px; border: 1px solid var(--border); color: var(--ink-2); }
+.tag.ts { border-color: var(--s1); color: var(--ink); }
+.tile .k { color: var(--ink-2); font-size: 12px; }
+.tile .v { font-size: 26px; font-weight: 650; margin: 2px 0; font-variant-numeric: tabular-nums; }
+.tile .d { font-size: 12px; color: var(--ink-2); min-height: 18px; }
+.meter { height: 6px; background: var(--grid); border-radius: 3px; overflow: hidden; margin: 3px 0 4px; }
+.meter > i { display: block; height: 100%; background: var(--s1); border-radius: 3px; transition: width .4s; }
+.st { display: inline-flex; align-items: center; gap: 6px; font-size: 12px; white-space: nowrap; }
+.st::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--c, var(--axis)); flex: none; }
+.st.good { --c: var(--good); } .st.warn { --c: var(--warning); } .st.bad { --c: var(--critical); } .st.off { --c: var(--axis); }
+.banner .st { white-space: normal; }
+.kv { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding: 6px 0; border-bottom: 1px solid var(--border); }
+.kv:last-child { border-bottom: 0; }
+.kv > span:first-child { color: var(--ink-2); }
+.kv > span:last-child { text-align: right; font-variant-numeric: tabular-nums; }
+.mrow { display: flex; justify-content: space-between; gap: 8px; font-size: 13px; padding-top: 6px; }
+.mrow span:last-child { font-variant-numeric: tabular-nums; }
+.mono { font-family: ui-monospace, SFMono-Regular, Menlo, monospace; font-size: 12px; }
+.muted { color: var(--ink-2); }
+.empty { color: var(--ink-2); font-size: 13px; padding: 20px 0; text-align: center; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-size: 13px; }
+th { text-align: left; font-weight: 600; color: var(--ink-2); font-size: 12px; padding: 6px 8px; border-bottom: 1px solid var(--border); white-space: nowrap; }
+td { padding: 7px 8px; border-bottom: 1px solid var(--border); vertical-align: top; }
+tbody tr:last-child td { border-bottom: 0; }
+[data-num] { text-align: right; font-variant-numeric: tabular-nums; }
+.tabs { display: flex; gap: 2px; border-bottom: 1px solid var(--border); overflow-x: auto; scrollbar-width: none; }
+.tabs button { border: 0; border-bottom: 2px solid transparent; border-radius: 0; background: none; padding: 9px 14px; color: var(--ink-2);
+  font-weight: 600; display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; }
+.tabs button:hover { color: var(--ink); background: var(--wash); }
+.tabs button[aria-selected="true"] { color: var(--ink); border-bottom-color: var(--s1); }
+.badge { font-style: normal; font-size: 11px; line-height: 18px; min-width: 18px; padding: 0 5px; border-radius: 9px; background: var(--critical); color: #fff; text-align: center; }
+.badge.warn { background: var(--warning); color: #191919; }
+.seg { display: inline-flex; gap: 6px; flex-wrap: wrap; align-items: center; }
+.bars { display: grid; grid-template-columns: 64px minmax(0, 1fr) 48px; gap: 8px 10px; align-items: center; font-size: 13px; }
+.bars .meter { margin: 0; height: 8px; }
+.split { display: flex; height: 14px; border-radius: 4px; overflow: hidden; background: var(--grid); margin: 8px 0 10px; }
+.path { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.node { background: var(--page); border: 1px solid var(--axis); border-radius: 10px; padding: 10px 12px; min-width: 150px; font-size: 12px; color: var(--ink-2); text-align: left; }
+.node b { display: block; color: var(--ink); font-size: 13px; }
+.arrow { color: var(--axis); }
+.chart { position: relative; }
+.chart svg { display: block; width: 100%; overflow: visible; }
+.chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
+.legend { display: flex; gap: 14px; flex-wrap: wrap; font-size: 12px; color: var(--ink-2); margin-bottom: 8px; }
+.legend i { display: inline-block; width: 14px; height: 3px; border-radius: 2px; background: var(--c); vertical-align: middle; margin-right: 6px; }
+#tip { position: fixed; pointer-events: none; z-index: 10; background: var(--surface); color: var(--ink); border: 1px solid var(--border);
+  border-radius: 8px; padding: 8px 10px; font-size: 12px; box-shadow: 0 4px 16px rgba(0,0,0,.15); display: none; min-width: 140px; }
+#tip .t { color: var(--ink-2); margin-bottom: 4px; }
+#tip .r { display: flex; align-items: center; gap: 8px; }
+#tip .r i { width: 12px; height: 3px; background: var(--c); }
+#tip .r b { font-variant-numeric: tabular-nums; }
+.ident { display: flex; flex-wrap: wrap; gap: 14px 32px; }
+.ident div { display: flex; flex-direction: column; min-width: 110px; }
+.ident span { color: var(--ink-2); font-size: 12px; }
+.ident b { font-weight: 600; }
+footer { color: var(--ink-2); font-size: 12px; }
+@media (max-width: 640px) {
+  .tiles { gap: 8px; grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .tile { padding: 10px; } .tile .v { font-size: 20px; }
+  header .src-pill { display: none; }
+}
+</style>
+</head>
+<body>
+<header>
+  <h1>__SITE_NAME__</h1>
+  <span class="meta" id="summary">connecting…</span>
+  <span class="spacer"></span>
+  <span id="pills" style="display: contents"></span>
+  <span class="meta" id="updated"></span>
+  <button id="live" type="button" aria-pressed="true" title="Pause or resume polling">● Live</button>
+  <button id="theme" type="button" title="Toggle light / dark">Theme</button>
+</header>
+<main>
+  <div class="banner" id="banner" role="status"></div>
+  <div class="tiles" id="tiles"></div>
+  <div class="tabs" role="tablist" id="tabs"></div>
+  <div id="panel"></div>
+  <footer>Pi-Fleet · <a href="https://github.com/FugginOld-Homelab/Pi-Fleet">source</a></footer>
+</main>
+<div id="tip"></div>
+<script>
+"use strict";
+const TABS = [["overview", "Overview"], ["dns", "DNS"], ["clients", "Clients"], ["hardware", "Hardware"], ["maintenance", "Maintenance"]];
+const store = {
+  get(k, d) { try { return localStorage.getItem("Pi-Fleet." + k) ?? d; } catch (e) { return d; } },
+  set(k, v) { try { localStorage.setItem("Pi-Fleet." + k, v); } catch (e) {} },
+};
+const S = { data: null, tab: store.get("tab", "overview"), hw: store.get("hw", ""), range: store.get("range", "24h"), live: true, hist: null, histAt: 0, err: null };
+const $ = (s) => document.querySelector(s);
+const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
+const num = (n, d = 0) => n == null || isNaN(n) ? "—" : Number(n).toLocaleString(undefined, { maximumFractionDigits: d, minimumFractionDigits: d });
+const short = (n) => n == null ? "—" : n >= 1e6 ? num(n / 1e6, 2) + "M" : n >= 1e4 ? num(n / 1e3, 1) + "k" : num(n);
+const bytes = (b, d = 1) => { if (b == null) return "—"; const u = ["B", "KB", "MB", "GB", "TB"]; let i = 0; while (b >= 1024 && i < u.length - 1) { b /= 1024; i++; } return num(b, i ? d : 0) + " " + u[i]; };
+const bps = (b) => b == null ? "—" : bytes(b) + "/s";
+const dur = (s) => { if (s == null) return "—"; const d = Math.floor(s / 86400), h = Math.floor(s % 86400 / 3600), m = Math.floor(s % 3600 / 60); return d ? `${d} d ${h} h` : h ? `${h} h ${m} min` : `${m} min`; };
+const ago = (ts) => ts ? dur(Date.now() / 1000 - ts) + " ago" : "—";
+const pct = (a, b) => a == null || !b ? null : 100 * a / b;
+const st = (lvl, text) => `<span class="st ${lvl}">${esc(text)}</span>`;
+const meter = (p, color) => `<div class="meter"><i style="width:${Math.max(0, Math.min(100, p || 0))}%;${color ? "background:" + color : ""}"></i></div>`;
+const tempColor = (t) => t == null ? "var(--axis)" : t >= 80 ? "var(--critical)" : t >= 70 ? "var(--s2)" : "var(--s3)";
+const isTailnet = (ip) => /^100\.(6[4-9]|[7-9]\d|1[01]\d|12[0-7])\./.test(ip || "");
+
+// ---------- theme / polling ----------
+function applyTheme() { const t = store.get("theme", ""); if (t) document.documentElement.dataset.theme = t; else delete document.documentElement.dataset.theme; }
+$("#theme").onclick = () => {
+  const dark = document.documentElement.dataset.theme ? document.documentElement.dataset.theme === "dark" : matchMedia("(prefers-color-scheme: dark)").matches;
+  store.set("theme", dark ? "light" : "dark"); applyTheme(); render();
+};
+$("#live").onclick = () => { S.live = !S.live; $("#live").setAttribute("aria-pressed", S.live); $("#live").textContent = S.live ? "● Live" : "❚❚ Paused"; if (S.live) poll(); };
+applyTheme();
+
+let timer = null;
+async function poll() {
+  clearTimeout(timer);
+  try {
+    const r = await fetch("/api/live", { cache: "no-store" });
+    if (!r.ok) throw new Error("HTTP " + r.status);
+    S.data = await r.json(); S.err = null;
+    if (!S.hw || !S.data.nodes.some((n) => n.name === S.hw)) S.hw = (S.data.nodes[0] || {}).name || "";
+    if (S.tab === "hardware" && Date.now() - S.histAt > 60000) loadHist();
+  } catch (e) { S.err = String(e.message || e); }
+  render();
+  if (S.live) timer = setTimeout(poll, Math.max(5, (S.data || {}).poll || 10) * 1000);
+}
+async function loadHist() {
+  if (!S.hw) return;
+  S.histAt = Date.now();
+  try { const r = await fetch(`/api/history?node=${encodeURIComponent(S.hw)}&range=${S.range}`); S.hist = await r.json(); } catch (e) { S.hist = null; }
+  if (S.tab === "hardware") renderPanel();
+}
+
+// ---------- charts ----------
+// opts: { t: [epoch s], series: [{name, color, values, area}], stack: bool, max, min, fmt, h, marks: [{y, color, label}] }
+function chart(opts) {
+  const id = "c" + Math.random().toString(36).slice(2, 8);
+  CHARTS[id] = opts;
+  return `<div class="chart" id="${id}" style="height:${opts.h || 180}px"></div>`;
+}
+const CHARTS = {};
+function drawCharts() {
+  for (const [id, o] of Object.entries(CHARTS)) {
+    const el = document.getElementById(id);
+    if (!el) { delete CHARTS[id]; continue; }
+    const W = Math.max(200, el.clientWidth), H = o.h || 180, L = 44, B = 20, T = 6, pw = W - L, ph = H - B - T;
+    const n = o.t.length;
+    if (n < 2) { el.innerHTML = `<div class="empty">Not enough data yet</div>`; continue; }
+    const stacked = o.stack ? o.series.map((s, i) => s.values.map((v, j) => o.series.slice(0, i + 1).reduce((a, x) => a + (x.values[j] || 0), 0))) : o.series.map((s) => s.values);
+    const all = stacked.flat().filter((v) => v != null).concat((o.marks || []).map((m) => m.y));
+    let max = o.max ?? Math.max(1, ...all) * 1.1, min = o.min ?? 0;
+    if (o.min == null && o.floor != null) min = Math.min(o.floor, ...all.filter((v) => v != null));
+    const t0 = o.t[0], t1 = o.t[n - 1];
+    const x = (t) => L + (t - t0) / Math.max(1, t1 - t0) * pw, y = (v) => T + ph - (v - min) / Math.max(1e-9, max - min) * ph;
+    let g = "";
+    for (let k = 0; k <= 3; k++) { const v = min + (max - min) * k / 3; g += `<line x1="${L}" x2="${W}" y1="${y(v)}" y2="${y(v)}" stroke="var(--grid)"/><text x="${L - 6}" y="${y(v) + 4}" text-anchor="end">${esc((o.fmt || short)(v))}</text>`; }
+    for (let k = 0; k <= 4; k++) { const t = t0 + (t1 - t0) * k / 4; const lbl = (t1 - t0) > 2 * 86400 ? new Date(t * 1000).toLocaleDateString([], { month: "short", day: "numeric" }) : new Date(t * 1000).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }); g += `<text x="${x(t)}" y="${H - 4}" text-anchor="${k === 0 ? "start" : k === 4 ? "end" : "middle"}">${lbl}</text>`; }
+    for (const m of o.marks || []) if (m.y > min && m.y < max) g += `<line x1="${L}" x2="${W}" y1="${y(m.y)}" y2="${y(m.y)}" stroke="${m.color}" stroke-dasharray="5 4"/><text x="${W}" y="${y(m.y) - 4}" text-anchor="end">${esc(m.label || "")}</text>`;
+    const paths = stacked.map((vals, i) => {
+      const s = o.series[i]; let d = "", pen = false;
+      vals.forEach((v, j) => { if (v == null) { pen = false; return; } d += (pen ? "L" : "M") + x(o.t[j]).toFixed(1) + " " + y(v).toFixed(1); pen = true; });
+      const area = s.area ? `<path d="${d} L${x(t1)} ${y(min)} L${x(t0)} ${y(min)} Z" fill="${s.color}" fill-opacity="${o.stack ? 0.85 : 0.15}"/>` : "";
+      return { s, area, line: `<path d="${d}" fill="none" stroke="${s.color}" stroke-width="${o.stack ? 1 : 2}"/>` };
+    });
+    const order = o.stack ? [...paths].reverse() : paths;
+    el.innerHTML = `<svg viewBox="0 0 ${W} ${H}" height="${H}" role="img" aria-label="${esc(o.label || "chart")}">${g}${order.map((p) => p.area + p.line).join("")}<line class="hx" y1="${T}" y2="${T + ph}" stroke="var(--axis)" visibility="hidden"/><rect x="${L}" y="${T}" width="${pw}" height="${ph}" fill="transparent"/></svg>`;
+    const svg = el.firstChild, hx = svg.querySelector(".hx"), tip = $("#tip");
+    svg.querySelector("rect").onmousemove = (ev) => {
+      const r = svg.getBoundingClientRect(), tt = t0 + (ev.clientX - r.left - L) / pw * (t1 - t0);
+      let j = 0; for (let k = 1; k < n; k++) if (Math.abs(o.t[k] - tt) < Math.abs(o.t[j] - tt)) j = k;
+      hx.setAttribute("x1", x(o.t[j])); hx.setAttribute("x2", x(o.t[j])); hx.setAttribute("visibility", "visible");
+      tip.innerHTML = `<div class="t">${new Date(o.t[j] * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" })}</div>` +
+        o.series.map((s) => `<div class="r" style="--c:${s.color}"><i></i><b>${esc((o.tipFmt || o.fmt || num)(s.values[j]))}</b><span class="muted">${esc(s.name)}</span></div>`).join("");
+      tip.style.display = "block"; tip.style.left = Math.min(ev.clientX + 14, innerWidth - 180) + "px"; tip.style.top = ev.clientY + 14 + "px";
+    };
+    svg.querySelector("rect").onmouseleave = () => { tip.style.display = "none"; hx.setAttribute("visibility", "hidden"); };
+  }
+}
+addEventListener("resize", () => drawCharts());
+const legend = (items) => `<div class="legend">${items.map(([name, c]) => `<span style="--c:${c}"><i></i>${esc(name)}</span>`).join("")}</div>`;
+
+// ---------- render ----------
+function render() {
+  const D = S.data;
+  if (!D) { $("#summary").textContent = S.err ? "can't reach the dashboard: " + S.err : "connecting…"; return; }
+  const ok = D.nodes.filter((n) => n.state && n.state.ok).length;
+  $("#summary").textContent = `${D.nodes.length} Pis · ${D.resolvers.length} Pi-holes`;
+  $("#updated").textContent = S.err ? "update failed: " + S.err : "updated " + new Date(D.now * 1000).toLocaleTimeString();
+  const pills = D.nodes.map((n) => {
+    const r = D.resolvers.find((x) => x.name === n.name);
+    const bad = (n.agent && !(n.state && n.state.ok)) || (r && r.ok === false);
+    const warn = D.problems.some((p) => p.text.startsWith(n.name + ":"));
+    return `<span class="st src-pill ${bad ? "bad" : warn ? "warn" : n.state || r ? "good" : "off"}" title="${esc(n.role || "")}">${esc(n.name)}</span>`;
+  });
+  if (D.nebula_configured) pills.push(`<span class="st src-pill ${D.nebula && D.nebula.ok && D.nebula.status === "running" ? "good" : "warn"}">nebula-sync</span>`);
+  $("#pills").innerHTML = pills.join("");
+  document.title = `${D.problems.length ? "(" + D.problems.length + ") " : ""}${D.site}`;
+
+  const b = $("#banner");
+  b.className = "banner" + (D.problems.length ? " show " + (D.problems.some((p) => p.level === "bad") ? "bad" : "warn") : "");
+  b.innerHTML = D.problems.map((p) => `<button type="button" data-tab="${p.tab}">${st(p.level, p.text)}</button>`).join("");
+  b.querySelectorAll("button").forEach((x) => x.onclick = () => setTab(x.dataset.tab));
+
+  renderTiles(D);
+  $("#tabs").innerHTML = TABS.map(([k, label]) => {
+    const ps = D.problems.filter((p) => p.tab === k);
+    const badge = ps.length ? `<i class="badge ${ps.some((p) => p.level === "bad") ? "" : "warn"}">${ps.length}</i>` : "";
+    return `<button type="button" role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${label}${badge}</button>`;
+  }).join("");
+  $("#tabs").querySelectorAll("button").forEach((x) => x.onclick = () => setTab(x.dataset.tab));
+  renderPanel();
+}
+function setTab(k) { S.tab = k; store.set("tab", k); if (k === "hardware") loadHist(); render(); }
+
+function hottest(D) {
+  let best = null;
+  for (const n of D.nodes) { const d = n.state && n.state.data; if (d && d.temp_c != null && (!best || d.temp_c > best.d.temp_c)) best = { n, d }; }
+  return best;
+}
+function upstreamMs(r) {
+  const ups = ((r.upstreams || {}).upstreams || []).filter((u) => !["blocklist", "cache"].includes(u.ip) && u.count);
+  const tot = ups.reduce((a, u) => a + u.count, 0);
+  return tot ? ups.reduce((a, u) => a + u.count * ((u.statistics || {}).response || 0), 0) / tot * 1000 : null;
+}
+function renderTiles(D) {
+  const T = (D.dns || {}).totals || {};
+  const hot = hottest(D);
+  const ms = D.resolvers.map(upstreamMs).filter((v) => v != null);
+  const tiles = [
+    ["Queries today", num(T.total), T.cache_pct != null ? num(T.cache_pct, 0) + "% answered from cache" : ""],
+    ["Blocked", T.blocked_pct != null ? num(T.blocked_pct, 1) + "%" : "—", T.blocked != null ? num(T.blocked) + " queries" : ""],
+    ["Active clients", num(T.clients), D.dns ? `${D.dns.tailnet.clients} via Tailscale` : ""],
+    ["Gravity", short(T.gravity), T.gravity_update ? "updated " + ago(T.gravity_update) : ""],
+    ["Upstream reply", ms.length ? num(ms.reduce((a, v) => a + v, 0) / ms.length, 1) + " ms" : "—", "Unbound, avg per resolver"],
+    ["Hottest Pi", hot ? num(hot.d.temp_c, 1) + " °C" : "—", hot ? hot.n.name + (hot.d.fan_rpm ? ` · fan ${num(hot.d.fan_rpm)} rpm` : "") : ""],
+  ];
+  $("#tiles").innerHTML = tiles.map(([k, v, d]) => `<div class="card tile"><div class="k">${k}</div><div class="v">${v}</div><div class="d">${esc(d)}</div></div>`).join("");
+}
+
+function renderPanel() {
+  const D = S.data; if (!D) return;
+  const P = { overview: pOverview, dns: pDns, clients: pClients, hardware: pHardware, maintenance: pMaint }[S.tab] || pOverview;
+  $("#panel").innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">${P(D)}</div>`;
+  $("#panel").querySelectorAll("[data-act]").forEach((el) => el.onclick = () => ACTIONS[el.dataset.act](el));
+  drawCharts();
+}
+
+// ---------- Overview ----------
+function nodeCard(n, D) {
+  const s = n.state, d = s && s.data;
+  const r = D.resolvers.find((x) => x.name === n.name);
+  if (!d) return `<section class="card bad" style="flex:1 1 320px"><h2>${esc(n.name)} <span class="tag">${esc(n.role)}</span></h2><p class="sub">${s ? "agent unreachable: " + esc(s.error) : "waiting for agent…"}</p></section>`;
+  const thr = (d.throttle || {}).flags || {}, uv = thr.under_voltage || {};
+  const anyNow = Object.values(thr).some((f) => f.now), anyBoot = Object.values(thr).some((f) => f.since_boot);
+  const tl = uv.now || anyNow ? ["bad", "Throttling or under-voltage now"] : anyBoot ? ["warn", uv.since_boot ? "Under-voltage since boot" : "Throttled since boot"] : d.throttle ? ["good", "Not throttled"] : ["off", "Throttle state unavailable"];
+  const m = d.mem || {}, fs = d.fs || {};
+  const lvl = !s.ok ? "bad" : tl[0] === "bad" ? "bad" : tl[0] === "warn" ? "warn" : "";
+  const ip = ((d.addresses || [])[0] || {}).addr;
+  return `<section class="card ${lvl}" style="flex:1 1 320px">
+    <h2>${esc(n.name)} ${n.role ? `<span class="tag">${esc(n.role)}</span>` : ""}${r ? `<span class="src">Pi-hole</span>` : ""}</h2>
+    <p class="sub">${esc((d.model || "").replace("Raspberry Pi", "Pi").replace(" Model ", " ").replace(/ Rev [\d.]+/, "") || d.arch)} · ${esc(d.os || "")} ${ip ? `· <span class="mono">${esc(ip)}</span>` : ""} · up ${dur(d.uptime_s)}${s.ok ? "" : " · <b>stale</b>"}</p>
+    <div class="mrow"><span>Temp</span><span>${num(d.temp_c, 1)} °C${d.fan_rpm ? ` · fan ${num(d.fan_rpm)} rpm` : ""}</span></div>${meter(pct((d.temp_c || 0) - 30, 55), tempColor(d.temp_c))}
+    <div class="mrow"><span>CPU</span><span>${num(d.cpu_pct, 0)}% · load ${num((d.load || [])[0], 2)}</span></div>${meter(d.cpu_pct)}
+    <div class="mrow"><span>Memory</span><span>${bytes(m.used, 0)} / ${bytes(m.total, 0)}</span></div>${meter(pct(m.used, m.total))}
+    <div class="mrow"><span>${d.storage && d.storage.type === "sd" ? "SD card" : "Disk"}</span><span>${bytes(fs.used)} / ${bytes(fs.total)}</span></div>${meter(fs.pct)}
+    <div class="mrow" style="padding-top:10px">${st(tl[0], tl[1])}${n.link ? `<a href="${esc(n.link)}" target="_blank" rel="noopener" style="font-size:12px">open →</a>` : `<span class="mono muted">${esc((d.throttle || {}).raw || "")}</span>`}</div>
+  </section>`;
+}
+function queriesChart(D, h = 200) {
+  const H = (D.dns || {}).history || [];
+  return chart({ t: H.map((p) => p.ts), stack: true, h, label: "Queries over the last 24 hours",
+    series: [{ name: "Allowed", color: "var(--s1)", values: H.map((p) => p.total - p.blocked), area: true }, { name: "Blocked", color: "var(--s2)", values: H.map((p) => p.blocked), area: true }] });
+}
+function pOverview(D) {
+  const dns = D.dns;
+  const per = dns ? Object.entries(dns.per_resolver) : [], sum = per.reduce((a, [, v]) => a + v, 0);
+  const colors = ["var(--s1)", "var(--s3)", "var(--s2)", "var(--axis)"];
+  return `<div class="row-wrap">${D.nodes.map((n) => nodeCard(n, D)).join("")}</div>
+  ${dns ? `<div class="row-wrap">
+    <section class="card" style="flex:2 1 560px"><h2>Queries, last 24 h <span class="src">Pi-hole API · all</span></h2><p class="sub">10-minute buckets, every Pi-hole combined</p>
+      ${legend([["Allowed", "var(--s1)"], ["Blocked", "var(--s2)"]])}${queriesChart(D)}</section>
+    <section class="card" style="flex:1 1 300px"><h2>Resolver load split <span class="src">Pi-hole API</span></h2><p class="sub">Which Pi-hole your clients actually ask</p>
+      <div class="split">${per.map(([, v], i) => `<i style="width:${pct(v, sum) || 0}%;background:${colors[i % 4]}"></i>`).join("")}</div>
+      ${per.map(([k, v], i) => `<div class="kv"><span class="st" style="--c:${colors[i % 4]};color:var(--ink)">${esc(k)}</span><span>${num(v)} · ${num(pct(v, sum), 0)}%</span></div>`).join("")}
+      <div class="kv"><span>Clients using only one (of top 50)</span><span>${per.length > 1 ? dns.single_resolver_clients : "—"}</span></div>
+      <div class="kv"><span>Blocking</span><span>${D.resolvers.map((r) => blockingSt(r)).join(" ")}</span></div>
+    </section></div>` : ""}`;
+}
+function blockingSt(r) {
+  const b = (r.blocking || {}).blocking;
+  return b === "enabled" ? st("good", r.name + " on") : b === "disabled" ? st("warn", r.name + " paused") : st("off", r.name + " ?");
+}
+
+// ---------- DNS ----------
+const ACTIONS = {
+  async pause(el) {
+    const enable = el.dataset.enable === "1";
+    if (!enable && !confirm("Pause ad blocking on every Pi-hole for " + (el.dataset.sec / 60) + " minutes?")) return;
+    el.disabled = true;
+    try {
+      const r = await fetch("/api/blocking", { method: "POST", headers: { "Content-Type": "application/json", "X-Pi-Fleet-Action": "blocking" }, body: JSON.stringify({ enable, seconds: +el.dataset.sec || 300 }) });
+      if (!r.ok) alert("Failed: " + ((await r.json()).error || r.status));
+    } catch (e) { alert("Failed: " + e); }
+    poll();
+  },
+  node(el) { S.hw = el.dataset.node; store.set("hw", S.hw); S.hist = null; loadHist(); renderPanel(); },
+  range(el) { S.range = el.dataset.range; store.set("range", S.range); loadHist(); renderPanel(); },
+  hwgo(el) { S.hw = el.dataset.node; store.set("hw", S.hw); setTab("hardware"); },
+};
+function pDns(D) {
+  if (!D.resolvers.length) return `<div class="card empty">No Pi-holes in nodes.json (add a "pihole" URL to a node).</div>`;
+  const dns = D.dns, T = dns.totals;
+  const agentOf = (name) => { const n = D.nodes.find((x) => x.name === name); return n && n.state && n.state.data; };
+  const ub = D.resolvers.map((r) => (agentOf(r.name) || {}).unbound).filter((u) => u && !u.error);
+  const ubHit = ub.length ? ub.reduce((a, u) => a + (u.cache_hit_pct || 0), 0) / ub.length : null;
+  const ups = [...new Set(D.resolvers.flatMap((r) => ((r.upstreams || {}).upstreams || []).filter((u) => !["blocklist", "cache"].includes(u.ip)).map((u) => (u.name || u.ip) + (u.port ? "#" + u.port : ""))))];
+  const path = `<div class="path">
+    <div class="node"><b>Clients</b>${num(T.clients)} active<br>${dns.tailnet.clients} via Tailscale</div><span class="arrow" aria-hidden="true">→</span>
+    <div style="display:flex;flex-direction:column;gap:8px">${D.resolvers.map((r) => {
+      const q = ((r.summary || {}).queries) || {};
+      return `<div class="node" style="border-color:${r.ok === false ? "var(--critical)" : "var(--s1)"}"><b>${st(r.ok === false ? "bad" : (r.blocking || {}).blocking === "disabled" ? "warn" : "good", r.name)}</b>${num(q.total)} queries · ${num(q.percent_blocked, 1)}% blocked</div>`;
+    }).join("")}</div><span class="arrow" aria-hidden="true">→</span>
+    <div class="node"><b>${esc(ups.join(", ") || "Upstream")}</b>${ubHit != null ? `Unbound cache hit ${num(ubHit, 0)}%` : "add UNBOUND_CMD for cache stats"}<br>${ub.length ? `DNSSEC bogus: ${num(ub.reduce((a, u) => a + (u.bogus || 0), 0))}` : ""}</div>
+  </div>`;
+  const dr = D.drift;
+  const drift = dr ? `<div class="scroll"><table><thead><tr><th scope="col">Setting</th>${dr.resolvers.map((r) => `<th scope="col">${esc(r)}</th>`).join("")}<th scope="col">Match</th></tr></thead><tbody>${dr.rows.map((row) => `<tr><td>${esc(row.label)}</td>${dr.resolvers.map((r) => {
+      const v = row.values[r]; return `<td class="${row.key === "upstreams" ? "mono" : ""}">${row.key === "gravity_update" ? (v ? new Date(v * 1000).toLocaleString([], { weekday: "short", hour: "2-digit", minute: "2-digit" }) : "—") : typeof v === "number" ? num(v) : esc(v ?? "—")}</td>`;
+    }).join("")}<td>${row.match ? st("good", "match") : st("warn", "differs")}</td></tr>`).join("")}</tbody></table></div>`
+    : `<div class="empty">Needs two Pi-holes with readable config (waiting for the first 5-minute config poll).</div>`;
+  const neb = D.nebula;
+  const nebula = D.nebula_configured ? `<section class="card ${neb && neb.ok && neb.status === "running" ? "" : "warn"}"><h2>nebula-sync <span class="src">Docker API</span></h2><p class="sub">Keeps the Pi-holes' config identical</p>
+      ${neb && neb.ok ? `<div class="kv"><span>Container</span><span>${st(neb.status === "running" ? "good" : "bad", neb.status)}</span></div><div class="kv"><span>Health</span><span>${esc(neb.health || "no healthcheck")}</span></div><div class="kv"><span>Started</span><span>${neb.started ? ago(Date.parse(neb.started) / 1000) : "—"}</span></div><div class="kv"><span>Restarts</span><span>${num(neb.restarts)}</span></div>` : `<div class="empty">${esc((neb || {}).error || "waiting…")}</div>`}
+      <div class="kv"><span>Config drift</span><span>${dr ? (dr.in_sync ? st("good", "in sync") : st("warn", "out of sync")) : "—"}</span></div></section>` : "";
+  const blockingCard = `<section class="card"><h2>Blocking <span class="src">Pi-hole API</span></h2><p class="sub">Ad blocking state on each Pi-hole</p>
+      ${D.resolvers.map((r) => { const b = (r.blocking || {}).blocking; return `<div class="kv"><span>${esc(r.name)}</span><span>${b === "enabled" ? st("good", "on") : b === "disabled" ? st("warn", "paused") : st("off", "unknown")}${(r.blocking || {}).timer ? ` · ${dur(r.blocking.timer)} left` : ""}</span></div>`; }).join("")}
+      ${D.allow_pause ? `<div class="seg" style="margin-top:10px"><button type="button" data-act="pause" data-sec="300">Pause 5 min</button><button type="button" data-act="pause" data-sec="1800">Pause 30 min</button><button type="button" data-act="pause" data-enable="1" data-sec="0">Resume</button></div>` : `<p class="sub" style="margin:8px 0 0">Set ALLOW_PAUSE=1 to show pause buttons.</p>`}</section>`;
+  const tailnet = `<section class="card"><h2>Away from home <span class="src">Tailscale clients</span></h2><p class="sub">Queries from 100.64.0.0/10 addresses (top 50 clients per Pi-hole)</p>
+      <div class="kv"><span>Tailnet clients</span><span>${num(dns.tailnet.clients)}</span></div><div class="kv"><span>Their queries today</span><span>${num(dns.tailnet.queries)}</span></div></section>`;
+  const upRows = D.resolvers.flatMap((r) => ((r.upstreams || {}).upstreams || []).filter((u) => !["blocklist", "cache"].includes(u.ip)).map((u) => `<tr><td>${esc(r.name)}</td><td class="mono">${esc(u.name || u.ip)}${u.port > 0 ? "#" + u.port : ""}</td><td data-num>${num(u.count)}</td><td data-num>${num(((u.statistics || {}).response || 0) * 1000, 1)} ms</td></tr>`));
+  const types = Object.entries(dns.query_types || {}), tmax = Math.max(1, ...types.map(([, v]) => v)), tsum = types.reduce((a, [, v]) => a + v, 0);
+  const ubRows = D.resolvers.map((r) => { const u = (agentOf(r.name) || {}).unbound; return u && !u.error ? `<tr><td>${esc(r.name)}</td><td data-num>${num(u.cache_hit_pct, 1)}%</td><td data-num>${num(u.recursion_median_ms, 1)} ms</td><td data-num>${num(u.prefetch)}</td><td data-num>${num(u.bogus)}</td></tr>` : ""; }).join("");
+  return `<section class="card"><h2>Resolution path <span class="src">live</span></h2><p class="sub">Every hop a query takes</p>${path}</section>
+  <div class="row-wrap">
+    <section class="card" style="flex:3 1 560px"><h2>Config drift <span class="src">Pi-hole API · every 5 min</span></h2><p class="sub">What nebula-sync should keep identical. Lists, rules and records are compared by content. Gravity counts can differ until both Pi-holes run their gravity update, so they never raise an alert.</p>${drift}</section>
+    <div style="flex:2 1 320px;display:flex;flex-direction:column;gap:16px;min-width:0">${nebula}${blockingCard}${tailnet}</div>
+  </div>
+  <div class="row-wrap">
+    <section class="card" style="flex:2 1 520px"><h2>Upstreams <span class="src">Pi-hole API</span></h2><p class="sub">Where each Pi-hole sends what it can't answer, with average response time</p>
+      ${upRows.length ? `<div class="scroll"><table><thead><tr><th scope="col">Pi-hole</th><th scope="col">Upstream</th><th scope="col" data-num>Queries</th><th scope="col" data-num>Avg reply</th></tr></thead><tbody>${upRows.join("")}</tbody></table></div>` : `<div class="empty">No data yet</div>`}
+      ${ubRows ? `<h2 style="margin-top:16px">Unbound <span class="src">agent · UNBOUND_CMD</span></h2><div class="scroll"><table><thead><tr><th scope="col">Pi</th><th scope="col" data-num>Cache hit</th><th scope="col" data-num>Median recursion</th><th scope="col" data-num>Prefetch</th><th scope="col" data-num>DNSSEC bogus</th></tr></thead><tbody>${ubRows}</tbody></table></div>` : ""}</section>
+    <section class="card" style="flex:1 1 300px"><h2>Query types <span class="src">Pi-hole API</span></h2><p class="sub">Today, all Pi-holes</p>
+      ${types.length ? `<div class="bars">${types.slice(0, 8).map(([k, v]) => `<span>${esc(k)}</span>${meter(100 * v / tmax)}<span data-num>${num(pct(v, tsum), 0)}%</span>`).join("")}</div>` : `<div class="empty">No data yet</div>`}</section>
+  </div>`;
+}
+
+// ---------- Clients ----------
+function pClients(D) {
+  if (!D.dns) return `<div class="card empty">No Pi-holes configured.</div>`;
+  const dns = D.dns;
+  const dom = (list, title, sub) => `<section class="card" style="flex:1 1 380px"><h2>${title} <span class="src">Pi-hole API</span></h2><p class="sub">${sub}</p>${list.length ? `<div class="scroll"><table><thead><tr><th scope="col">Domain</th><th scope="col" data-num>Count</th></tr></thead><tbody>${list.map((d) => `<tr><td class="mono" style="overflow-wrap:anywhere">${esc(d.domain)}</td><td data-num>${num(d.count)}</td></tr>`).join("")}</tbody></table></div>` : `<div class="empty">No data yet</div>`}</section>`;
+  return `<section class="card"><h2>Top clients <span class="src">Pi-hole API · all</span></h2><p class="sub">Today. Clients asking only one Pi-hole lose DNS when that Pi is down.</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Client</th><th scope="col">Address</th><th scope="col">Via</th><th scope="col" data-num>Queries</th><th scope="col">Asks</th></tr></thead><tbody>
+    ${dns.top_clients.map((c) => `<tr><td>${esc(c.name || "—")}</td><td class="mono">${esc(c.ip)}</td><td><span class="tag ${c.tailnet ? "ts" : ""}">${c.tailnet ? "Tailscale" : "LAN"}</span></td><td data-num>${num(c.count)}</td><td>${D.resolvers.length > 1 && c.resolvers.length === 1 ? st("warn", c.resolvers[0] + " only") : esc(c.resolvers.join(", "))}</td></tr>`).join("") || `<tr><td colspan="5" class="empty">No data yet</td></tr>`}
+    </tbody></table></div></section>
+  <div class="row-wrap">${dom(dns.top_blocked, "Top blocked domains", "Today, all Pi-holes")}${dom(dns.top_permitted, "Top allowed domains", "Today, all Pi-holes")}</div>`;
+}
+
+// ---------- Hardware ----------
+function pHardware(D) {
+  const n = D.nodes.find((x) => x.name === S.hw) || D.nodes[0];
+  if (!n) return `<div class="card empty">No Pis in nodes.json.</div>`;
+  const sel = `<div class="seg" style="justify-content:space-between;width:100%"><span class="seg"><span class="meta">Pi</span>${D.nodes.map((x) => {
+      const ok = x.state && x.state.ok, warn = D.problems.some((p) => p.text.startsWith(x.name + ":") && p.tab === "hardware");
+      return `<button type="button" data-act="node" data-node="${esc(x.name)}" aria-pressed="${x.name === n.name}">${st(!ok ? "bad" : warn ? "warn" : "good", x.name)}</button>`;
+    }).join("")}</span><span class="seg"><span class="meta">History</span>${["24h", "7d", "30d"].map((r) => `<button type="button" data-act="range" data-range="${r}" aria-pressed="${S.range === r}">${r.replace("h", " h").replace("d", " days")}</button>`).join("")}</span></div>`;
+  const s = n.state, d = s && s.data;
+  if (!d) return sel + `<div class="card bad"><h2>${esc(n.name)}</h2><p class="sub">${s ? "Agent unreachable: " + esc(s.error) : "Waiting for the agent…"}</p></div>`;
+  const v = d.volts || {}, thr = d.throttle, m = d.mem || {}, sto = d.storage || {};
+  const ident = `<section class="card ident">
+    <div><span>Model</span><b>${esc(d.model || d.arch)}</b></div><div><span>OS</span><b>${esc(d.os)}</b></div><div><span>Kernel</span><b class="mono">${esc(d.kernel)}</b></div>
+    <div><span>Boot disk</span><b>${esc(sto.type === "sd" ? "SD card" : (sto.type || "").toUpperCase() || d.boot_disk || "—")}</b></div><div><span>Uptime</span><b>${dur(d.uptime_s)}</b></div>
+    <div><span>CPU clock</span><b>${d.cpu_mhz ? num(d.cpu_mhz) + " MHz" : "—"}</b></div>${v.core ? `<div><span>Core voltage</span><b>${num(v.core, 3)} V</b></div>` : ""}${v.ext5v ? `<div><span>5 V input</span><b>${num(v.ext5v, 2)} V</b></div>` : ""}
+    <div><span>Addresses</span><b class="mono">${(d.addresses || []).map((a) => esc(a.addr)).join("<br>") || "—"}</b></div></section>`;
+  const names = { under_voltage: "Under-voltage", freq_capped: "ARM frequency capped", throttled: "Throttled", soft_temp_limit: "Soft temperature limit" };
+  const yes = (f, lvl) => f == null ? st("off", "n/a") : f ? st(lvl, "yes") : st("good", "no");
+  const flags = thr ? Object.entries(names).filter(([k]) => thr.flags[k]).map(([k, label]) => `<tr><td>${label}</td><td>${yes(thr.flags[k].now, "bad")}</td><td>${yes(thr.flags[k].since_boot, "warn")}</td></tr>`).join("") : "";
+  const anyBoot = thr && Object.values(thr.flags).some((f) => f.since_boot || f.now);
+  const power = `<section class="card ${anyBoot ? "warn" : ""}" style="flex:1 1 360px"><h2>Power &amp; throttling <span class="src">${esc(thr ? thr.source : "unavailable")}</span></h2>
+    <p class="sub">${thr && thr.raw ? `Raw <span class="mono">${esc(thr.raw)}</span>, decoded. "Since boot" clears only on reboot.` : "Install vcgencmd for the full flag set."}</p>
+    ${flags ? `<div class="scroll"><table><thead><tr><th scope="col">Flag</th><th scope="col">Now</th><th scope="col">Since boot</th></tr></thead><tbody>${flags}</tbody></table></div>` : `<div class="empty">No throttle source on this Pi</div>`}</section>`;
+  const H = (S.hist && S.hist.node === n.name && S.hist.range === S.range) ? S.hist.points : [];
+  const is3bp = /3 Model B Plus/.test(d.model || "");
+  const temp = `<section class="card" style="flex:2 1 560px"><h2>Temperature <span class="src">thermal_zone0</span></h2><p class="sub">SoC °C${is3bp ? " · 3B+ soft limit 60 °C" : ""} · firmware throttles at 80 °C${S.range !== "24h" ? " · bucket average and max" : ""}</p>
+    ${legend([["Average", "var(--s3)"], ["Max", "var(--s2)"]])}${chart({ t: H.map((p) => p.ts), h: 190, floor: 30, max: 90, fmt: (x) => num(x, 0) + "°", tipFmt: (x) => num(x, 1) + " °C", label: "Temperature",
+      series: [{ name: "Average", color: "var(--s3)", values: H.map((p) => p.temp), area: true }, { name: "Max", color: "var(--s2)", values: H.map((p) => p.temp_max) }],
+      marks: [{ y: 80, color: "var(--critical)", label: "throttle 80 °C" }].concat(is3bp ? [{ y: 60, color: "var(--warning)", label: "soft limit 60 °C" }] : []) })}</section>`;
+  const load = `<section class="card" style="flex:1 1 460px"><h2>CPU &amp; memory <span class="src">agent</span></h2><p class="sub">Percent used</p>
+    ${legend([["CPU", "var(--s1)"], ["Memory", "var(--s2)"]])}${chart({ t: H.map((p) => p.ts), h: 170, max: 100, fmt: (x) => num(x, 0) + "%", label: "CPU and memory",
+      series: [{ name: "CPU", color: "var(--s1)", values: H.map((p) => p.cpu) }, { name: "Memory", color: "var(--s2)", values: H.map((p) => p.mem) }] })}</section>`;
+  const io = `<section class="card" style="flex:1 1 460px"><h2>Network &amp; disk writes <span class="src">agent</span></h2><p class="sub">Bytes per second</p>
+    ${legend([["Net in", "var(--s1)"], ["Net out", "var(--s3)"], ["Disk write", "var(--s2)"]])}${chart({ t: H.map((p) => p.ts), h: 170, fmt: (x) => bytes(x, 0), tipFmt: bps, label: "Network and disk",
+      series: [{ name: "Net in", color: "var(--s1)", values: H.map((p) => p.net_rx) }, { name: "Net out", color: "var(--s3)", values: H.map((p) => p.net_tx) }, { name: "Disk write", color: "var(--s2)", values: H.map((p) => p.disk_w) }] })}</section>`;
+  const mem = `<section class="card" style="flex:1 1 280px"><h2>Memory <span class="src">/proc/meminfo</span></h2><p class="sub">${bytes(m.total)} usable</p>
+    <div class="split"><i style="width:${pct(m.used, m.total) || 0}%;background:var(--s1)"></i><i style="width:${Math.max(0, Math.min(100 - (pct(m.used, m.total) || 0), pct(m.cache, m.total) || 0))}%;background:var(--s1);opacity:.4"></i></div>
+    <div class="kv"><span>Used</span><span>${bytes(m.used)}</span></div><div class="kv"><span>Cache / buffers</span><span>${bytes(m.cache)}</span></div><div class="kv"><span>Available</span><span>${bytes(m.available)}</span></div>
+    <div class="kv"><span>Swap</span><span>${bytes(m.swap_used)} / ${bytes(m.swap_total)}</span></div></section>`;
+  const fs = d.fs || {};
+  const disk = `<section class="card ${sto.passed === false ? "bad" : ""}" style="flex:1 1 280px"><h2>${sto.type === "sd" ? "SD card" : "Boot disk"} <span class="src">${sto.type === "sd" ? "no SMART on SD" : "smartctl"}</span></h2><p class="sub">${esc(sto.model || sto.disk || "")}</p>
+    ${sto.passed != null ? `<div class="kv"><span>Health</span><span>${sto.passed ? st("good", "PASSED") : st("bad", "FAILING")}</span></div>` : typeof sto.smart === "string" ? `<div class="kv"><span>SMART</span><span>${esc(sto.smart)}</span></div>` : ""}
+    ${sto.wear_pct != null ? `<div class="kv"><span>Wear used</span><span>${num(sto.wear_pct)}%</span></div>` : ""}
+    ${sto.written_bytes != null ? `<div class="kv"><span>Written (lifetime)</span><span>${bytes(sto.written_bytes)}</span></div>` : ""}
+    ${sto.temp_c != null ? `<div class="kv"><span>Drive temp</span><span>${num(sto.temp_c)} °C</span></div>` : ""}
+    ${sto.power_on_hours != null ? `<div class="kv"><span>Power-on</span><span>${num(sto.power_on_hours)} h</span></div>` : ""}
+    <div class="kv"><span>Root filesystem</span><span>${bytes(fs.used)} / ${bytes(fs.total)} (${num(fs.pct, 0)}%)</span></div></section>`;
+  const cs = d.containers;
+  const svc = `<section class="card" style="flex:1.4 1 380px"><h2>Containers <span class="src">Docker</span></h2><p class="sub">What this Pi runs</p>
+    ${cs == null ? `<div class="empty">No Docker socket on this Pi</div>` : cs.length ? `<div class="scroll"><table><thead><tr><th scope="col">Name</th><th scope="col">State</th><th scope="col" data-num>Memory</th><th scope="col" data-num>Restarts</th></tr></thead><tbody>${cs.map((c) => {
+      const lvl = c.health === "unhealthy" || ["restarting", "dead"].includes(c.state) ? "bad" : c.state === "running" ? "good" : "off";
+      return `<tr><td>${esc(c.name)}<div class="muted mono" style="font-size:11px">${esc(c.image)}</div></td><td>${st(lvl, c.health && c.state === "running" ? c.health : c.state)}</td><td data-num>${bytes(c.mem_bytes, 0)}</td><td data-num>${num(c.restarts)}</td></tr>`;
+    }).join("")}</tbody></table></div>` : `<div class="empty">No containers</div>`}</section>`;
+  return sel + ident + `<div class="row-wrap">${power}${temp}</div><div class="row-wrap">${load}${io}</div><div class="row-wrap">${mem}${disk}${svc}</div>`;
+}
+
+// ---------- Maintenance ----------
+function pMaint(D) {
+  const rows = D.nodes.map((n) => {
+    const d = n.state && n.state.data; if (!d) return `<tr><td>${esc(n.name)}</td><td colspan="5">${st("bad", "agent unreachable")}</td></tr>`;
+    const u = d.updates;
+    return `<tr><td><button type="button" data-act="hwgo" data-node="${esc(n.name)}" style="padding:2px 8px">${esc(n.name)}</button></td><td>${esc(d.os)}</td><td class="mono">${esc(d.kernel)}</td><td>${dur(d.uptime_s)}</td>
+      <td>${u == null ? "—" : u.count ? st("warn", u.count + " pending") + (u.lists_age_s != null ? `<div class="muted" style="font-size:11px">apt lists ${dur(u.lists_age_s)} old</div>` : "") : st("good", "up to date")}</td>
+      <td>${d.reboot_required ? st("warn", "yes") : st("good", "no")}</td></tr>`;
+  }).join("");
+  const vrows = D.resolvers.map((r) => {
+    const v = r.version || {}, loc = (c) => ((v[c] || {}).local || {}).version, rem = (c) => ((v[c] || {}).remote || {}).version;
+    const upd = ["core", "web", "ftl"].some((c) => loc(c) && rem(c) && loc(c) !== rem(c)) || (v.docker && v.docker.local && v.docker.remote && v.docker.local !== v.docker.remote);
+    const g = ((r.summary || {}).gravity) || {};
+    return `<tr><td>${esc(r.name)}</td><td class="mono">${esc(loc("core") || "—")}</td><td class="mono">${esc(loc("ftl") || "—")}</td><td class="mono">${esc(loc("web") || "—")}</td><td class="mono">${esc((v.docker || {}).local || "—")}</td>
+      <td>${r.version ? (upd ? st("warn", "update available") : st("good", "current")) : "—"}</td><td>${g.last_update ? ago(g.last_update) : "—"}</td></tr>`;
+  }).join("");
+  return `<section class="card"><h2>Operating system <span class="src">agent</span></h2><p class="sub">Pending apt upgrades are simulated hourly against the Pi's current package lists</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Pi</th><th scope="col">OS</th><th scope="col">Kernel</th><th scope="col">Uptime</th><th scope="col">Updates</th><th scope="col">Reboot needed</th></tr></thead><tbody>${rows}</tbody></table></div></section>
+  ${D.resolvers.length ? `<section class="card"><h2>Pi-hole versions <span class="src">Pi-hole API</span></h2><p class="sub">Docker installs update by pulling a new image, not with pihole -up</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Pi-hole</th><th scope="col">Core</th><th scope="col">FTL</th><th scope="col">Web</th><th scope="col">Docker tag</th><th scope="col">Status</th><th scope="col">Gravity updated</th></tr></thead><tbody>${vrows}</tbody></table></div></section>` : ""}`;
+}
+
+poll();
+</script>
+</body>
+</html>

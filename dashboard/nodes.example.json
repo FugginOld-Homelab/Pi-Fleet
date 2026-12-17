@@ -1,0 +1,22 @@
+{
+  "nodes": [
+    {
+      "name": "pihole-dns1",
+      "role": "DNS primary",
+      "agent": "http://192.168.1.182:8822",
+      "pihole": "http://192.168.1.182:8811"
+    },
+    {
+      "name": "pihole-dns2",
+      "role": "DNS secondary",
+      "agent": "http://192.168.1.183:8822",
+      "pihole": "http://192.168.1.183:8811"
+    },
+    {
+      "name": "rpi5b",
+      "role": "ADS-B feeder",
+      "agent": "http://192.168.9.74:8822",
+      "link": "https://adsb.fugginnet.xyz"
+    }
+  ]
+}

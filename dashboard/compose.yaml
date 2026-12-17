@@ -1,0 +1,33 @@
+# Pi-Fleet dashboard. Install with ../install.sh, or copy this folder to your stacks dir
+# (e.g. /opt/stacks/Pi-Fleet for Dockge, /mnt/user/appdata/Pi-Fleet on Unraid), create .env from
+# .env.example and nodes.json from nodes.example.json, then: docker compose up -d
+services:
+  Pi-Fleet:
+    container_name: Pi-Fleet
+    image: python:3.13-alpine
+    restart: unless-stopped
+    command: ["python", "-u", "/app/server.py"]
+    working_dir: /app
+    env_file: .env
+    environment:
+      - TZ=${TZ:-UTC}
+      - BIND=0.0.0.0
+      - PORT=8821
+      - NODES_FILE=/config/nodes.json
+      - DATA_DIR=/data
+    ports:
+      # LAN/tailnet only. Don't forward this port from the internet: the dashboard has no login.
+      - "${PI_FLEET_PORT:-8821}:8821"
+    volumes:
+      - ./app:/app:ro
+      - ./nodes.json:/config/nodes.json:ro
+      # history database (the only writable mount; owned by uid 65534)
+      - ./data:/data
+    read_only: true
+    user: "65534:65534"
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    healthcheck:
+      test: ["CMD", "wget", "-qO-", "http://127.0.0.1:8821/healthz"]
+      interval: 60s
+      timeout: 5s

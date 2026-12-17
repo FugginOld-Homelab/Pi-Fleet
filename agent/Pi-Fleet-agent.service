@@ -1,0 +1,32 @@
+[Unit]
+Description=Pi-Fleet agent (read-only Pi metrics for the Pi-Fleet dashboard)
+After=network-online.target docker.service
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/Pi-Fleet/agent.env
+Environment=HOME=/tmp
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/Pi-Fleet-agent
+Restart=on-failure
+RestartSec=5
+
+# Runs as root only so it can read SMART, vcgencmd and the Docker socket.
+# Everything it touches is read-only: the filesystem is locked down below.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
+SystemCallArchitectures=native
+MemoryMax=96M
+
+[Install]
+WantedBy=multi-user.target

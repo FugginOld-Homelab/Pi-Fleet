@@ -1,0 +1,6 @@
+.env
+nodes.json
+data/
+__pycache__/
+*.pyc
+.ruff_cache/
