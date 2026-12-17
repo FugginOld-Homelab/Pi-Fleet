@@ -496,10 +496,34 @@ function pMaint(D) {
     return `<tr><td>${esc(r.name)}</td><td class="mono">${esc(loc("core") || "—")}</td><td class="mono">${esc(loc("ftl") || "—")}</td><td class="mono">${esc(loc("web") || "—")}</td><td class="mono">${esc((v.docker || {}).local || "—")}</td>
       <td>${r.version ? (upd ? st("warn", "update available") : st("good", "current")) : "—"}</td><td>${g.last_update ? ago(g.last_update) : "—"}</td></tr>`;
   }).join("");
+  const upRow = (name, u, btn) => {
+    if (!u) return `<tr><td style="white-space:nowrap">${name}</td><td colspan="4" class="muted">auto-update not installed</td></tr>`;
+    const lvl = { ok: "good", waiting: "off", skipped: "warn", error: "bad" }[u.lastResult] || "off";
+    return `<tr><td style="white-space:nowrap">${name}</td><td class="mono">${esc((u.commit || "").slice(0, 7) || "—")}</td><td>${esc(u.schedule || "—")}</td><td style="white-space:nowrap">${u.lastRun ? ago(u.lastRun) : "—"}</td>
+      <td>${st(lvl, u.message || u.lastResult || "")}${u.behind ? `<div class="muted" style="font-size:11px">${u.behind} commit${u.behind > 1 ? "s" : ""} behind</div>` : ""}</td></tr>`;
+  };
+  const urows = [upRow("dashboard", D.dashboard_update)].concat(D.nodes.map((n) => {
+    const d = n.state && n.state.data; return upRow(esc(n.name), d && d.pifleet ? d.pifleet.update : null);
+  })).join("");
+  const brows = D.nodes.map((n) => {
+    const d = n.state && n.state.data, b = d && d.pifleet && d.pifleet.backup;
+    if (!b) return `<tr><td>${esc(n.name)}</td><td colspan="5" class="muted">${d ? "backup not set up (install-agent.sh --backup daily)" : "agent unreachable"}</td></tr>`;
+    const sn = b.lastSnapshot || {};
+    const lvl = b.lastResult === "error" ? "bad" : D.problems.some((p) => p.text.startsWith(n.name + ": no successful backup")) ? "warn" : "good";
+    return `<tr><td>${esc(n.name)}</td><td>${esc(b.schedule || "—")}</td><td>${b.lastSuccess ? ago(b.lastSuccess) : "never"}</td>
+      <td data-num>${sn.totalBytes != null ? bytes(sn.totalBytes) + ` <span class="muted">(+${bytes(sn.dataAdded)})</span>` : "—"}</td><td>${b.lastCheck ? ago(b.lastCheck) : "—"}</td>
+      <td>${st(lvl, b.lastResult === "error" ? b.message : b.lastResult === "ok" ? "ok" : b.message || b.lastResult)}</td></tr>`;
+  }).join("");
   return `<section class="card"><h2>Operating system <span class="src">agent</span></h2><p class="sub">Pending apt upgrades are simulated hourly against the Pi's current package lists</p>
     <div class="scroll"><table><thead><tr><th scope="col">Pi</th><th scope="col">OS</th><th scope="col">Kernel</th><th scope="col">Uptime</th><th scope="col">Updates</th><th scope="col">Reboot needed</th></tr></thead><tbody>${rows}</tbody></table></div></section>
   ${D.resolvers.length ? `<section class="card"><h2>Pi-hole versions <span class="src">Pi-hole API</span></h2><p class="sub">Docker installs update by pulling a new image, not with pihole -up</p>
-    <div class="scroll"><table><thead><tr><th scope="col">Pi-hole</th><th scope="col">Core</th><th scope="col">FTL</th><th scope="col">Web</th><th scope="col">Docker tag</th><th scope="col">Status</th><th scope="col">Gravity updated</th></tr></thead><tbody>${vrows}</tbody></table></div></section>` : ""}`;
+    <div class="scroll"><table><thead><tr><th scope="col">Pi-hole</th><th scope="col">Core</th><th scope="col">FTL</th><th scope="col">Web</th><th scope="col">Docker tag</th><th scope="col">Status</th><th scope="col">Gravity updated</th></tr></thead><tbody>${vrows}</tbody></table></div></section>` : ""}
+  <div class="row-wrap">
+  <section class="card" style="flex:1 1 520px"><h2>Backups <span class="src">restic → Golem</span></h2><p class="sub">Pi-Fleet-backup on each Pi: encrypted snapshots to the rest-server, integrity check on Sundays</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Pi</th><th scope="col">Schedule</th><th scope="col">Last success</th><th scope="col" data-num>Snapshot (added)</th><th scope="col">Last check</th><th scope="col">Status</th></tr></thead><tbody>${brows}</tbody></table></div></section>
+  <section class="card" style="flex:1 1 520px"><h2>Auto-update <span class="src">Pi-Fleet-update</span></h2><p class="sub">Installs a new commit only after its CI passed; rolls back if it isn't healthy. Change with Pi-Fleet-schedule.</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Where</th><th scope="col">Commit</th><th scope="col">Schedule</th><th scope="col">Last run</th><th scope="col">Result</th></tr></thead><tbody>${urows}</tbody></table></div></section>
+  </div>`;
 }
 
 poll();

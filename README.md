@@ -36,6 +36,8 @@ that lists anything that needs a look (click a line to jump to its tab).
 | Unbound cache hit, recursion time, DNSSEC bogus (optional) | agent runs `UNBOUND_CMD` (e.g. `unbound-control stats_noreset`) |
 | nebula-sync container state (optional) | a read-only Docker API proxy on the host that runs nebula-sync |
 | Pause / resume blocking on every Pi-hole (optional) | `POST /dns/blocking`, only with `ALLOW_PAUSE=1` |
+| Backups (last success, snapshot size, weekly check) | `Pi-Fleet-backup` on each Pi → `/var/lib/Pi-Fleet/backup.json`, read by the agent |
+| Auto-update (installed commit, schedule, last result) | `Pi-Fleet-update` on each Pi and on the dashboard host → `/var/lib/Pi-Fleet/update.json` |
 
 Every source is optional. When one is missing, its card says so instead of breaking the page.
 
@@ -152,16 +154,90 @@ state, run a read-only Docker API proxy next to it, for example
 [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) with `CONTAINERS=1` and everything
 else off, and set `DOCKER_API=http://<host>:2375` in `.env`. Never expose the raw Docker socket.
 
-## Updating
+## Auto-update
 
-- Pis: `git pull && sudo ./agent/install-agent.sh` (keeps `/etc/Pi-Fleet/agent.env`).
-- Dashboard: `git pull && sudo ./install.sh` (keeps `.env`, `nodes.json` and the history database).
+Each Pi and the dashboard host can update themselves from this repo on a schedule:
+
+```bash
+sudo ./agent/install-agent.sh --auto-update daily      # on a Pi
+sudo ./install.sh --auto-update daily                  # on the dashboard host (systemd only)
+```
+
+`Pi-Fleet-update.timer` runs `Pi-Fleet-update`, which:
+
+1. fetches the branch into the git checkout you installed from (as that checkout's owner, never as root);
+2. stops if the checkout has local changes or commits that aren't on GitHub;
+3. with `REQUIRE_CI=1` (the default) waits until every GitHub check on the new commit has passed;
+4. fast-forwards, re-runs the installer (which never touches `.env`, `nodes.json`, `agent.env` or `backup.env`)
+   and checks the agent's `/healthz` or the dashboard's `/healthz` and `/api/live`;
+5. if the new version isn't healthy, goes back to the previous commit, reinstalls it and skips the bad
+   commit until a newer one appears.
+
+The result shows on the Maintenance tab, and a failure shows in the banner.
+
+```bash
+Pi-Fleet-schedule                      # show schedules and the next run
+sudo Pi-Fleet-schedule update weekly   # off | hourly | daily | weekly | monthly | any systemd OnCalendar
+sudo Pi-Fleet-update --check           # what would change
+sudo Pi-Fleet-update                   # update now
+sudo Pi-Fleet-update --force           # update now even if CI hasn't passed
+```
+
+Settings live in `/etc/Pi-Fleet/update.env`; the log is `/var/log/Pi-Fleet-update.log` (root only).
+Anyone who can push to this repo's `main` can change what runs as root on your Pis, so keep branch
+protection on and `REQUIRE_CI=1`.
+
+Manual update without the timer: `git pull && sudo ./agent/install-agent.sh` on a Pi, `git pull && sudo ./install.sh`
+on the dashboard host.
+
+## Backups (restic to Golem)
+
+Modelled on vpsdashboard's `vpsdash-backup`: an encrypted restic snapshot of each Pi to a
+[rest-server](https://github.com/restic/rest-server), ideally started with `--append-only` so a compromised
+Pi can add backups but never delete them.
+
+What goes in:
+- **Pi-hole Teleporter export**, through the Pi-hole API: adlists, allow/deny rules, groups, clients, local DNS
+  and CNAME records, settings. Restore it in Pi-hole under Settings → Teleporter, even on a newer Pi-hole.
+- `BACKUP_PATHS` (default `/etc /root /usr/local/sbin /usr/local/bin`).
+- The folders running containers keep their data in (`BACKUP_DOCKER_MOUNTS=1`), so Pi-hole's and Unbound's
+  config is found wherever the installer put it. Pi-hole's query database and `gravity.db` are skipped:
+  they're large, constantly written and rebuilt by Pi-hole.
+- Consistent copies of any `SQLITE_DBS` (e.g. adsb-monitor's `history.db` on the ADS-B Pi).
+
+Every Sunday the job also runs `restic check --read-data-subset=5%`.
+
+Set it up per Pi:
+
+1. On Golem, add a rest-server user for the Pi (official image: `docker exec <rest-server> create_user pihole-dns1 <password>`).
+2. On the Pi:
+   ```bash
+   sudo apt install -y restic
+   sudo ./agent/install-agent.sh --backup daily
+   sudo nano /etc/Pi-Fleet/backup.env     # RESTIC_REPOSITORY, RESTIC_PASSWORD, PIHOLE_PASSWORD
+   sudo systemctl start Pi-Fleet-backup && cat /var/lib/Pi-Fleet/backup.json
+   ```
+   `RESTIC_REPOSITORY` looks like `rest:http://pihole-dns1:<password>@100.92.100.83:8000/pihole-dns1/`.
+   **Keep `RESTIC_PASSWORD` somewhere other than the Pi**: without it nothing can be restored.
+3. Change the frequency any time with `sudo Pi-Fleet-schedule backup weekly`.
+
+The Maintenance tab lists every Pi's last successful backup; a failed run, or no success within the
+schedule's window (36 h for daily), shows in the banner.
+
+Restore a file: `restic -r <repo> restore latest --target /tmp/restore --include /etc/pihole`
+(with `RESTIC_PASSWORD` set). Restore Pi-hole: unpack `pihole-teleporter.zip` from the snapshot's
+`/var/lib/Pi-Fleet/backup-staging` folder and import it in Pi-hole.
+
+The dashboard host isn't covered by `Pi-Fleet-backup`. On the VPS, vpsdashboard's backup already includes
+`/opt/stacks`; add `/opt/stacks/Pi-Fleet/data/Pi-Fleet.db` to `SQLITE_DBS` in `/etc/vpsdash-backup/env`
+so the history database is copied consistently.
 
 ## Uninstall
 
 ```bash
 # on each Pi
-sudo systemctl disable --now Pi-Fleet-agent && sudo rm -r /usr/local/sbin/Pi-Fleet-agent /etc/systemd/system/Pi-Fleet-agent.service /etc/Pi-Fleet
+sudo systemctl disable --now Pi-Fleet-agent Pi-Fleet-update.timer Pi-Fleet-backup.timer
+sudo rm -r /usr/local/sbin/Pi-Fleet-* /etc/systemd/system/Pi-Fleet-* /etc/Pi-Fleet /var/lib/Pi-Fleet
 # on the Docker host
 cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 ```
@@ -179,6 +255,10 @@ cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 | "Pi-hole login failed" | use an app password; the `pihole` URL must be the web port (Armbian's Pi-hole container uses 8811) |
 | Pi-hole "API error ... seats exceeded" | too many open API sessions; Pi-Fleet reuses one session per Pi-hole, so restart other API clients |
 | Throttle state unavailable | `vcgencmd` missing and the kernel has no `get_throttled` sysfs node |
+| Auto-update says "CI pending" for a long time | the commit's GitHub checks haven't finished or failed; see the repo's Actions tab |
+| Auto-update says "local changes" | someone edited files in the checkout: `git -C <checkout> status`, then commit or `git checkout -- .` |
+| Backup: "backup receiver not reachable" | the rest-server container on Golem, its port (8000), and the IP in `RESTIC_REPOSITORY` |
+| Backup: "Teleporter export failed" | `PIHOLE_PASSWORD` in `/etc/Pi-Fleet/backup.env` must be a valid app password |
 | Disk card says SMART is unavailable | the USB-SATA bridge doesn't pass SMART through (common); nothing to fix on the Pi-Fleet side |
 
 ## Development

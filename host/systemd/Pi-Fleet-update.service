@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi-Fleet auto-update (newest commit with passing CI; rolls back if unhealthy)
+Wants=network-online.target
+After=network-online.target
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/Pi-Fleet-update
+TimeoutStartSec=20min
+# Its own unit, so restarting the agent or recreating the dashboard container can't kill it mid-update.
+KillMode=process

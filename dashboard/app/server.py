@@ -32,7 +32,9 @@ NEBULA_SYNC_CONTAINER = os.environ.get("NEBULA_SYNC_CONTAINER", "nebula-sync")
 TEMP_WARN = float(os.environ.get("TEMP_WARN", "70"))
 TEMP_CRIT = float(os.environ.get("TEMP_CRIT", "80"))
 GRAVITY_MAX_AGE_DAYS = float(os.environ.get("GRAVITY_MAX_AGE_DAYS", "8"))
+STATE_DIR = os.environ.get("STATE_DIR", "/state")
 STATIC = os.path.join(os.path.dirname(__file__), "static")
+BACKUP_MAX_AGE = {"hourly": 3 * 3600, "daily": 36 * 3600, "weekly": 8 * 86400, "monthly": 32 * 86400}
 TAILNET = ipaddress.ip_network("100.64.0.0/10")
 
 
@@ -393,6 +395,18 @@ def _problems(nodes, ph, drift, nebula):
                     out.append(("bad", f"{n['name']}: container {c['name']} is {c.get('health') or c.get('state')}", "hardware"))
             if d.get("reboot_required"):
                 out.append(("warn", f"{n['name']}: reboot required", "maintenance"))
+            pf = d.get("pifleet") or {}
+            bk = pf.get("backup")
+            if bk and (bk.get("schedule") or "daily") != "off":
+                last = bk.get("lastSuccess")
+                limit = BACKUP_MAX_AGE.get(bk.get("schedule") or "daily", 36 * 3600)
+                if bk.get("lastResult") == "error":
+                    out.append(("warn", f"{n['name']}: backup failed: {bk.get('message')}", "maintenance"))
+                elif not last or now - last > limit:
+                    out.append(("warn", f"{n['name']}: no successful backup for {'ever' if not last else str(int((now - last) / 3600)) + ' h'}", "maintenance"))
+            up = pf.get("update")
+            if up and up.get("lastResult") == "error":
+                out.append(("warn", f"{n['name']}: auto-update: {up.get('message')}", "maintenance"))
     for n in RESOLVERS:
         p = ph.get(n["name"]) or {}
         if p and not p.get("ok", True):
@@ -410,7 +424,18 @@ def _problems(nodes, ph, drift, nebula):
             out.append(("warn", f"nebula-sync: can't read container state ({nebula.get('error')})", "dns"))
         elif nebula.get("status") != "running":
             out.append(("bad", f"nebula-sync container is {nebula.get('status')}", "dns"))
+    du = _state("update")
+    if du and du.get("lastResult") == "error":
+        out.append(("warn", f"dashboard auto-update: {du.get('message')}", "maintenance"))
     return [{"level": a, "text": b, "tab": c} for a, b, c in out]
+
+
+def _state(name):
+    try:
+        with open(os.path.join(STATE_DIR, f"{name}.json")) as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
 
 
 def live():
@@ -426,7 +451,7 @@ def live():
                        **{k: (ph.get(n["name"]) or {}).get(k) for k in ("ok", "error", "at", "summary", "blocking", "upstreams", "version")}}
                       for n in RESOLVERS],
         "dns": _combine(ph) if RESOLVERS else None,
-        "drift": drift, "nebula": nebula, "nebula_configured": bool(DOCKER_API),
+        "drift": drift, "nebula": nebula, "nebula_configured": bool(DOCKER_API), "dashboard_update": _state("update"),
         "problems": _problems(nodes, ph, drift, nebula),
     }
 

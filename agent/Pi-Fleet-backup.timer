@@ -1,0 +1,10 @@
+[Unit]
+Description=Run the Pi-Fleet backup (change with: Pi-Fleet-schedule backup <off|hourly|daily|weekly|monthly>)
+
+[Timer]
+OnCalendar=*-*-* 03:30:00
+RandomizedDelaySec=30min
+Persistent=true
+
+[Install]
+WantedBy=timers.target

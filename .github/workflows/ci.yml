@@ -11,11 +11,11 @@ jobs:
         with:
           python-version: "3.13"
       - name: Python syntax
-        run: python -m py_compile agent/Pi-Fleet-agent.py dashboard/app/server.py
+        run: python -m py_compile agent/Pi-Fleet-agent.py dashboard/app/server.py host/Pi-Fleet-update.py host/Pi-Fleet-schedule.py
       - name: Ruff
-        run: pipx run ruff check --select E9,F agent dashboard
+        run: pipx run ruff check --select E9,F agent dashboard host
       - name: ShellCheck
-        run: shellcheck install.sh agent/install-agent.sh
+        run: shellcheck install.sh agent/install-agent.sh agent/Pi-Fleet-backup.sh
       - name: Page script syntax
         run: |
           python - <<'PY'

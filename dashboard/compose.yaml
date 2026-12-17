@@ -26,6 +26,8 @@ services:
       - ./nodes.json:/config/nodes.json:ro
       # history database (the only writable mount; owned by uid 65534)
       - ./data:/data
+      # auto-update status written by Pi-Fleet-update on this host (read-only)
+      - /var/lib/Pi-Fleet:/state:ro
     read_only: true
     user: "65534:65534"
     cap_drop: [ALL]

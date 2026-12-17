@@ -1,0 +1,11 @@
+[Unit]
+Description=Pi-Fleet backup (encrypted restic snapshot to the rest-server on Golem)
+Wants=network-online.target tailscaled.service docker.service
+After=network-online.target tailscaled.service docker.service
+
+[Service]
+Type=oneshot
+ExecStart=/usr/local/sbin/Pi-Fleet-backup
+Nice=10
+IOSchedulingClass=idle
+TimeoutStartSec=2h

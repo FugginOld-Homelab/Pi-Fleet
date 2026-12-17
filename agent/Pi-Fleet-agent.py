@@ -20,7 +20,7 @@ Settings come from the environment (/etc/Pi-Fleet/agent.env under systemd).
 import glob, hmac, http.client, json, os, re, shlex, socket, subprocess, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 BIND = os.environ.get("BIND", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8822"))
 TOKEN = os.environ.get("AGENT_TOKEN", "")
@@ -361,6 +361,14 @@ def _unbound():
     }
 
 
+def _state(name):
+    try:
+        with open(f"/var/lib/Pi-Fleet/{name}.json") as f:
+            return json.load(f)
+    except (OSError, ValueError):
+        return None
+
+
 _c_smart = Cached(_smart, 600)
 _c_docker = Cached(_docker, 30)
 _c_updates = Cached(_updates, 3600)
@@ -400,6 +408,7 @@ def snapshot():
         "net": _rates["net"], "disk_io": _rates["disk"], "addresses": _c_addr.get(),
         "containers": _c_docker.get(), "updates": _c_updates.get(),
         "reboot_required": os.path.exists("/var/run/reboot-required"), "unbound": _c_unbound.get(),
+        "pifleet": {"update": _state("update"), "backup": _state("backup")},
     }
 
 

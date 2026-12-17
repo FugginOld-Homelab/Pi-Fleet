@@ -1,0 +1,10 @@
+[Unit]
+Description=Run Pi-Fleet auto-update (change with: Pi-Fleet-schedule update <off|hourly|daily|weekly|monthly>)
+
+[Timer]
+OnCalendar=*-*-* 04:15:00
+RandomizedDelaySec=20min
+Persistent=true
+
+[Install]
+WantedBy=timers.target
