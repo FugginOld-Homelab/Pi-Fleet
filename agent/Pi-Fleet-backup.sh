@@ -60,6 +60,7 @@ set -a
 . "$CONF"
 set +a
 case "${RESTIC_REPOSITORY:-}" in ""|*USER:PASS*|*100.x.y.z*) fail "set RESTIC_REPOSITORY in $CONF" ;; esac
+if [ -n "${RESTIC_REST_USERNAME:-}" ] && [ -z "${RESTIC_REST_PASSWORD:-}" ]; then fail "set RESTIC_REST_PASSWORD in $CONF"; fi
 [ -n "${RESTIC_PASSWORD:-}" ] && [ "${RESTIC_PASSWORD}" != "change-me" ] || fail "set RESTIC_PASSWORD in $CONF"
 command -v restic >/dev/null || fail "restic is not installed (apt install restic)"
 

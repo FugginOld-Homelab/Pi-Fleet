@@ -327,7 +327,7 @@ def _docker():
 
 # ---------------- apt / reboot ----------------
 def _updates():
-    out = _run(["apt-get", "-s", "-o", "Debug::NoLocking=1", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
+    out = _run(["nice", "-n", "19", "apt-get", "-s", "-o", "Debug::NoLocking=1", "-o", "Dir::Cache::pkgcache=", "-o", "Dir::Cache::srcpkgcache=",
                 "dist-upgrade"], timeout=120)
     if out is None:
         return None

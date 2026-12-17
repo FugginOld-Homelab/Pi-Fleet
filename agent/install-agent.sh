@@ -46,9 +46,10 @@ EOF
 }
 
 env=/etc/Pi-Fleet/agent.env
+newtoken=0
 if [ ! -f "$env" ]; then
   install -m 0600 "$here/agent.env.example" "$env"
-  [ -n "$token" ] || token="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"
+  [ -n "$token" ] || { token="$(python3 -c 'import secrets; print(secrets.token_urlsafe(24))')"; newtoken=1; }
   echo "created $env"
 fi
 [ -n "$token" ] && setkv "$env" AGENT_TOKEN "$token"
@@ -88,7 +89,12 @@ systemctl --no-pager --lines=0 status Pi-Fleet-agent.service || true
 p="$(sed -n 's/^PORT=//p' "$env")"
 echo
 echo "Pi-Fleet-agent is running on port ${p:-8822}."
-echo "Token (put it in the dashboard .env as AGENT_TOKEN): $(sed -n 's/^AGENT_TOKEN=//p' "$env")"
+if [ "$newtoken" -eq 1 ]; then
+  echo "New token (put it in the dashboard .env as AGENT_TOKEN, and pass it with --token on the other Pis):"
+  echo "  $(sed -n 's/^AGENT_TOKEN=//p' "$env")"
+else
+  echo "Token: unchanged (sudo grep AGENT_TOKEN $env to see it)"
+fi
 for t in smartctl vcgencmd docker; do
   command -v "$t" >/dev/null || echo "note: $t not found; that part of the card will show as unavailable"
 done

@@ -26,7 +26,8 @@ LockPersonality=yes
 RestrictRealtime=yes
 RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6 AF_NETLINK
 SystemCallArchitectures=native
-MemoryMax=96M
+# apt-get's simulated upgrade (hourly) needs most of this on a Pi 3B+
+MemoryMax=256M
 
 [Install]
 WantedBy=multi-user.target

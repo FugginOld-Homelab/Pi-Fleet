@@ -214,10 +214,11 @@ Set it up per Pi:
    ```bash
    sudo apt install -y restic
    sudo ./agent/install-agent.sh --backup daily
-   sudo nano /etc/Pi-Fleet/backup.env     # RESTIC_REPOSITORY, RESTIC_PASSWORD, PIHOLE_PASSWORD
+   sudo nano /etc/Pi-Fleet/backup.env     # repository, rest-server login, RESTIC_PASSWORD, PIHOLE_PASSWORD
    sudo systemctl start Pi-Fleet-backup && cat /var/lib/Pi-Fleet/backup.json
    ```
-   `RESTIC_REPOSITORY` looks like `rest:http://pihole-dns1:<password>@100.92.100.83:8000/pihole-dns1/`.
+   `RESTIC_REPOSITORY=rest:http://100.92.100.83:8000/pihole-dns1/` with `RESTIC_REST_USERNAME` /
+   `RESTIC_REST_PASSWORD` set to the rest-server user (kept out of the URL, so any characters work).
    **Keep `RESTIC_PASSWORD` somewhere other than the Pi**: without it nothing can be restored.
 3. Change the frequency any time with `sudo Pi-Fleet-schedule backup weekly`.
 
