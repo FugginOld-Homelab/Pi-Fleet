@@ -105,8 +105,39 @@ docker compose up -d
 tailscale serve --bg --http=8821 http://127.0.0.1:8821
 ```
 
-Docker-published ports bypass ufw, so never leave `PI_FLEET_BIND=0.0.0.0` on a public host. If your tailnet
-policy limits what the VPS may reach, grant it TCP 8822 (agents) and the Pi-hole web port (8811) on the Pis.
+Docker-published ports bypass ufw, so never leave `PI_FLEET_BIND=0.0.0.0` on a public host.
+
+If your tailnet policy limits what the VPS may reach, grant it TCP 8822 (agents) on every Pi and the Pi-hole
+web port (8811) on the resolvers. Example with a `tag:vps` VPS and named hosts:
+
+```jsonc
+"hosts": {
+	"adsb-pi":     "100.76.4.11",
+	"pihole-dns1": "100.81.3.70",
+	"pihole-dns2": "100.95.42.75",
+},
+"grants": [
+	// VPS → Pi-Fleet: agent on every Pi, Pi-hole API on the two resolvers.
+	{"src": ["tag:vps"], "dst": ["adsb-pi", "pihole-dns1", "pihole-dns2"], "ip": ["tcp:8822"]},
+	{"src": ["tag:vps"], "dst": ["pihole-dns1", "pihole-dns2"], "ip": ["tcp:8811"]},
+],
+"tests": [
+	{
+		"src": "tag:vps",
+		"accept": ["adsb-pi:8822", "pihole-dns1:8822", "pihole-dns1:8811", "pihole-dns2:8822", "pihole-dns2:8811"],
+		"deny":   ["pihole-dns1:22", "pihole-dns1:53", "pihole-dns2:22", "pihole-dns2:53"],
+	},
+],
+```
+
+Check from the VPS before installing (all five should print `200`):
+
+```bash
+for ip in 100.81.3.70 100.95.42.75 100.76.4.11; do printf "%s agent: " $ip; curl -s -m 5 -o /dev/null -w '%{http_code}\n' -H "Authorization: Bearer <token>" http://$ip:8822/api/node; done
+for ip in 100.81.3.70 100.95.42.75; do printf "%s pihole: " $ip; curl -s -m 5 -o /dev/null -w '%{http_code}\n' http://$ip:8811/api/info/login; done
+```
+
+If you run vpsdashboard with `--netaudit`, add the same ports to `/etc/vpsdash-netaudit/expected.json`.
 
 ### Pause button (optional)
 
@@ -140,6 +171,10 @@ cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 | Symptom | Check |
 |---|---|
 | A Pi shows "agent unreachable" | `systemctl status Pi-Fleet-agent` on the Pi; firewall on port 8822; the URL in `nodes.json` |
+| From the VPS every check prints `000`, but `tailscale ping` to the Pi works | your tailnet policy doesn't grant the VPS ports 8822 / 8811 (see "On a VPS" above) |
+| Opening the page by Tailscale IP gives an empty 404 | `tailscale serve` routes by hostname: use `http://<vps-name>:8821`, not the 100.x address |
+| `curl http://<vps-name>:8821` on the VPS itself prints `000` | normal: on the VPS that name isn't the Tailscale address; test with `127.0.0.1:8821` there |
+| Page says "can't reach the dashboard: Failed to fetch" | the container was restarting; it retries every 10 s, or reload with Ctrl+F5 |
 | "token rejected (401)" | `AGENT_TOKEN` in the dashboard `.env` must equal the one in `/etc/Pi-Fleet/agent.env` |
 | "Pi-hole login failed" | use an app password; the `pihole` URL must be the web port (Armbian's Pi-hole container uses 8811) |
 | Pi-hole "API error ... seats exceeded" | too many open API sessions; Pi-Fleet reuses one session per Pi-hole, so restart other API clients |
