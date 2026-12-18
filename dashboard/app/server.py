@@ -10,6 +10,10 @@ Serves static/index.html plus:
   GET  /api/live                    everything the page needs, from cache
   GET  /api/history?node=X&range=R  per-Pi history, R = 24h | 7d | 30d
   POST /api/blocking                pause / resume blocking on every Pi-hole (ALLOW_PAUSE=1 only)
+  GET  /api/tune?node=X[&refresh=1] pi-tune findings, from that Pi's agent (read-only)
+  GET  /api/tune/runs?node=X        \
+  GET  /api/tune/log?node=X&run=..   > passed through to that Pi's Pi-Fleet-tune runner. The browser sends
+  POST /api/tune/run?node=X         /  the tune token as X-Tune-Token; this server never stores it.
   GET  /healthz
 """
 import hashlib, ipaddress, json, os, sqlite3, threading, time
@@ -27,6 +31,7 @@ POLL_SECONDS = int(os.environ.get("POLL_SECONDS", "10"))
 SAMPLE_SECONDS = int(os.environ.get("SAMPLE_SECONDS", "60"))
 RETENTION_DAYS = int(os.environ.get("RETENTION_DAYS", "30"))
 ALLOW_PAUSE = os.environ.get("ALLOW_PAUSE", "0") == "1"
+TUNE_PORT = int(os.environ.get("TUNE_PORT", "8823"))
 DOCKER_API = os.environ.get("DOCKER_API", "").rstrip("/")          # e.g. http://192.168.2.248:2375 (a read-only socket proxy)
 NEBULA_SYNC_CONTAINER = os.environ.get("NEBULA_SYNC_CONTAINER", "nebula-sync")
 TEMP_WARN = float(os.environ.get("TEMP_WARN", "70"))
@@ -47,6 +52,13 @@ def load_nodes():
         for k in ("agent", "pihole"):
             if n.get(k):
                 n[k] = n[k].rstrip("/")
+        # Tune runner: "tune": "http://host:8823" in nodes.json, "tune": false to hide it, else the
+        # agent's host on TUNE_PORT.
+        if n.get("tune") is None and n.get("agent"):
+            p = urllib.parse.urlparse(n["agent"])
+            n["tune"] = f"{p.scheme}://{p.hostname}:{TUNE_PORT}"
+        elif n.get("tune"):
+            n["tune"] = n["tune"].rstrip("/")
     return nodes
 
 
@@ -468,6 +480,24 @@ def set_blocking(enable, seconds):
     return res
 
 
+# ---------------- Tune tab (pi-tune) ----------------
+def _proxy(url, method="GET", headers=None, body=None, timeout=15):
+    """Forward one request; returns (status, json body), passing the far end's errors through."""
+    try:
+        return 200, _http(url, method, headers, body, timeout)
+    except urllib.error.HTTPError as e:
+        try:
+            return e.code, json.loads(e.read() or b"{}")
+        except ValueError:
+            return e.code, {"error": f"HTTP {e.code}"}
+    except (urllib.error.URLError, OSError, ValueError) as e:
+        return 502, {"error": f"cannot reach {urllib.parse.urlparse(url).netloc}: {getattr(e, 'reason', e)}"}
+
+
+def tune_node(name):
+    return next((n for n in NODES if n["name"] == name and n.get("agent")), None)
+
+
 # ---------------- HTTP ----------------
 class Handler(BaseHTTPRequestHandler):
     server_version = "Pi-Fleet"
@@ -494,6 +524,24 @@ class Handler(BaseHTTPRequestHandler):
             if node not in {n["name"] for n in NODES}:
                 return self._send(404, {"error": "unknown node"})
             return self._send(200, db_history(node, (q.get("range") or ["24h"])[0]))
+        if u.path in ("/api/tune", "/api/tune/runs", "/api/tune/log"):
+            q = urllib.parse.parse_qs(u.query)
+            n = tune_node((q.get("node") or [""])[0])
+            if not n:
+                return self._send(404, {"error": "unknown node"})
+            if u.path == "/api/tune":
+                ref = "?refresh=1" if (q.get("refresh") or [""])[0] == "1" else ""
+                return self._send(*_proxy(f"{n['agent']}/api/tune{ref}", timeout=75,
+                                          headers={"Authorization": f"Bearer {AGENT_TOKEN}"} if AGENT_TOKEN else {}))
+            if not n.get("tune"):
+                return self._send(404, {"error": "tuning is turned off for this Pi"})
+            tok = self.headers.get("X-Tune-Token", "")
+            if not tok:
+                return self._send(401, {"error": "tune token needed"})
+            path = "/api/tune/runs"
+            if u.path == "/api/tune/log":
+                path = "/api/tune/log?" + urllib.parse.urlencode({"run": (q.get("run") or [""])[0], "offset": (q.get("offset") or ["0"])[0]})
+            return self._send(*_proxy(n["tune"] + path, headers={"Authorization": f"Bearer {tok}"}))
         files = {"/": ("index.html", "text/html; charset=utf-8"), "/icon.svg": ("icon.svg", "image/svg+xml"),
                  "/manifest.webmanifest": ("manifest.webmanifest", "application/manifest+json")}
         if u.path in files:
@@ -505,8 +553,29 @@ class Handler(BaseHTTPRequestHandler):
             return self._send(200, body, ctype)
         self._send(404, {"error": "not found"})
 
+    def _same_origin(self):
+        if self.headers.get("Sec-Fetch-Site", "same-origin") not in ("same-origin", "none"):
+            return False
+        origin = self.headers.get("Origin")
+        return not origin or urllib.parse.urlparse(origin).netloc == self.headers.get("Host")
+
     def do_POST(self):
         u = urllib.parse.urlparse(self.path)
+        if u.path == "/api/tune/run":
+            # Custom headers (the token) can't come from a cross-site form; check the origin as well.
+            if not self._same_origin():
+                return self._send(403, {"error": "forbidden"})
+            n = tune_node((urllib.parse.parse_qs(u.query).get("node") or [""])[0])
+            if not n or not n.get("tune"):
+                return self._send(404, {"error": "unknown node, or tuning is off for it"})
+            tok = self.headers.get("X-Tune-Token", "")
+            if not tok:
+                return self._send(401, {"error": "tune token needed"})
+            try:
+                body = json.loads(self.rfile.read(min(int(self.headers.get("Content-Length") or 0), 4096)) or b"{}")
+            except (ValueError, TypeError):
+                return self._send(400, {"error": "bad request"})
+            return self._send(*_proxy(n["tune"] + "/api/tune/run", "POST", {"Authorization": f"Bearer {tok}"}, body, timeout=90))
         if u.path != "/api/blocking":
             return self._send(404, {"error": "not found"})
         # Same-origin only, plus a custom header a plain cross-site form can't send.

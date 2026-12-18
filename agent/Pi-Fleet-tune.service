@@ -1,0 +1,33 @@
+[Unit]
+Description=Pi-Fleet tune runner (starts pi-tune runs for the dashboard's Tune tab)
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+EnvironmentFile=/etc/Pi-Fleet/tune.env
+ExecStart=/usr/bin/python3 -u /usr/local/sbin/Pi-Fleet-tune
+Restart=on-failure
+RestartSec=5
+
+# The runner only writes its own run logs. The changes themselves happen in transient units that
+# systemd starts on its behalf (systemd-run), which is why the runner can stay locked down and why a
+# run keeps going if this service restarts.
+NoNewPrivileges=yes
+ProtectSystem=strict
+ReadWritePaths=/var/lib/Pi-Fleet/tune
+ProtectHome=yes
+PrivateTmp=yes
+ProtectKernelTunables=yes
+ProtectKernelModules=yes
+ProtectControlGroups=yes
+ProtectClock=yes
+RestrictSUIDSGID=yes
+LockPersonality=yes
+RestrictRealtime=yes
+RestrictAddressFamilies=AF_UNIX AF_INET AF_INET6
+SystemCallArchitectures=native
+MemoryMax=128M
+
+[Install]
+WantedBy=multi-user.target

@@ -98,6 +98,21 @@ tbody tr:last-child td { border-bottom: 0; }
 .node { background: var(--page); border: 1px solid var(--axis); border-radius: 10px; padding: 10px 12px; min-width: 150px; font-size: 12px; color: var(--ink-2); text-align: left; }
 .node b { display: block; color: var(--ink); font-size: 13px; }
 .arrow { color: var(--axis); }
+.risk { font-size: 11px; font-weight: 600; padding: 1px 8px; border-radius: 999px; white-space: nowrap; --c: var(--axis);
+  color: var(--ink); background: color-mix(in srgb, var(--c) 18%, transparent); border: 1px solid color-mix(in srgb, var(--c) 45%, transparent); }
+.risk.low { --c: var(--good); } .risk.medium { --c: var(--warning); } .risk.high { --c: var(--critical); }
+button.primary { background: var(--s1); color: #fff; border-color: transparent; font-weight: 600; }
+button.danger { color: var(--critical); border-color: color-mix(in srgb, var(--critical) 45%, transparent); }
+.tune input[type=password] { font: inherit; color: var(--ink); background: var(--page); border: 1px solid var(--border); border-radius: 8px; padding: 6px 10px; width: 220px; }
+.tune td input[type=checkbox] { width: 16px; height: 16px; margin: 1px 0 0; accent-color: var(--s1); }
+.termbar { display: flex; justify-content: space-between; align-items: center; gap: 8px; flex-wrap: wrap; margin-bottom: 8px; }
+/* The terminal is dark in both themes, like a real one. */
+.term { margin: 0; background: #0d1117; color: #d0d7de; border-radius: 8px; padding: 12px 14px; height: 380px; overflow: auto;
+  font: 12px/1.55 ui-monospace, SFMono-Regular, Menlo, monospace; white-space: pre-wrap; overflow-wrap: anywhere; }
+.term .a1 { font-weight: 700; color: #f0f6fc; } .term .a2 { color: #8b949e; }
+.term .a31 { color: #ff7b72; } .term .a32 { color: #56d364; } .term .a33 { color: #e3b341; } .term .a34 { color: #79c0ff; } .term .a36 { color: #39c5cf; }
+.term .dim { color: #6e7681; }
+.term .add { color: #56d364; } .term .del { color: #ff7b72; }
 .chart { position: relative; }
 .chart svg { display: block; width: 100%; overflow: visible; }
 .chart text { fill: var(--ink-2); font-size: 11px; font-variant-numeric: tabular-nums; }
@@ -141,11 +156,13 @@ footer { color: var(--ink-2); font-size: 12px; }
 <div id="tip"></div>
 <script>
 "use strict";
-const TABS = [["overview", "Overview"], ["dns", "DNS"], ["clients", "Clients"], ["hardware", "Hardware"], ["maintenance", "Maintenance"]];
+const TABS = [["overview", "Overview"], ["dns", "DNS"], ["clients", "Clients"], ["hardware", "Hardware"], ["maintenance", "Maintenance"], ["tune", "Tune"]];
 const store = {
   get(k, d) { try { return localStorage.getItem("Pi-Fleet." + k) ?? d; } catch (e) { return d; } },
   set(k, v) { try { localStorage.setItem("Pi-Fleet." + k, v); } catch (e) {} },
 };
+const T = { node: store.get("tunenode", ""), report: {}, loading: {}, runs: {}, sel: {}, showNa: false, msg: "",
+  term: null, follow: null, token: (() => { try { return sessionStorage.getItem("Pi-Fleet.tuneToken") || ""; } catch (e) { return ""; } })() };
 const S = { data: null, tab: store.get("tab", "overview"), hw: store.get("hw", ""), range: store.get("range", "24h"), live: true, hist: null, histAt: 0, err: null };
 const $ = (s) => document.querySelector(s);
 const esc = (v) => String(v ?? "").replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" }[c]));
@@ -267,9 +284,11 @@ function render() {
     return `<button type="button" role="tab" aria-selected="${S.tab === k}" data-tab="${k}">${label}${badge}</button>`;
   }).join("");
   $("#tabs").querySelectorAll("button").forEach((x) => x.onclick = () => setTab(x.dataset.tab));
-  renderPanel();
+  // The Tune panel redraws itself when its own data changes; a poll-driven redraw would reset the
+  // terminal's scroll, the checkboxes and a half-typed token.
+  if (S.tab !== "tune" || !$("#panel .tune")) renderPanel();
 }
-function setTab(k) { S.tab = k; store.set("tab", k); if (k === "hardware") loadHist(); render(); }
+function setTab(k) { S.tab = k; store.set("tab", k); if (k === "hardware") loadHist(); if (k === "tune") $("#panel").innerHTML = ""; render(); if (k === "tune") tuneOpen(); }
 
 function hottest(D) {
   let best = null;
@@ -298,9 +317,10 @@ function renderTiles(D) {
 
 function renderPanel() {
   const D = S.data; if (!D) return;
-  const P = { overview: pOverview, dns: pDns, clients: pClients, hardware: pHardware, maintenance: pMaint }[S.tab] || pOverview;
+  const P = { overview: pOverview, dns: pDns, clients: pClients, hardware: pHardware, maintenance: pMaint, tune: pTune }[S.tab] || pOverview;
   $("#panel").innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">${P(D)}</div>`;
   $("#panel").querySelectorAll("[data-act]").forEach((el) => el.onclick = () => ACTIONS[el.dataset.act](el));
+  if (S.tab === "tune") tuneWire();
   drawCharts();
 }
 
@@ -526,7 +546,219 @@ function pMaint(D) {
   </div>`;
 }
 
-poll();
+// ---------- Tune tab (pi-tune) ----------
+// Findings come from the read-only agent. Runs go to the Pi's Pi-Fleet-tune service with the tune
+// token, which lives only in this browser tab (sessionStorage) and is never stored by the dashboard.
+const TUNE_POLL_MS = 1000;
+const tnode = () => { const ns = (S.data || {}).nodes || []; return ns.find((n) => n.name === T.node && n.agent) || ns.find((n) => n.agent); };
+async function tjson(url, opts = {}) {
+  const headers = { ...(opts.headers || {}) };
+  if (opts.token) headers["X-Tune-Token"] = T.token;
+  if (opts.body) headers["Content-Type"] = "application/json";
+  const r = await fetch(url, { method: opts.method || "GET", headers, body: opts.body ? JSON.stringify(opts.body) : undefined, cache: "no-store" });
+  let d = {}; try { d = await r.json(); } catch (e) {}
+  if (r.status === 401 && opts.token) { tuneLock("That tune token was refused."); throw new Error("tune token refused"); }
+  if (!r.ok) throw new Error(d.error || "HTTP " + r.status);
+  return d;
+}
+function tuneOpen() {
+  const n = tnode(); if (!n) return;
+  T.node = n.name;
+  if (!T.report[n.name] || Date.now() - (T.report[n.name]._at || 0) > 300000) loadReport(false);
+  if (T.token) loadRuns(true);
+}
+async function loadReport(refresh) {
+  const name = T.node; T.loading[name] = true; renderPanel();
+  try { const d = await tjson(`/api/tune?node=${encodeURIComponent(name)}${refresh ? "&refresh=1" : ""}`); d._at = Date.now(); T.report[name] = d; }
+  catch (e) { T.report[name] = { error: String(e.message || e), _at: Date.now() }; }
+  T.loading[name] = false;
+  const r = T.report[name];
+  if (r && r.checks && !T.sel[name]) T.sel[name] = new Set(r.checks.filter((c) => c.state === "tune" && c.risk === "low").map((c) => c.id));
+  if (S.tab === "tune" && T.node === name) renderPanel();
+}
+async function loadRuns(attach) {
+  const name = T.node;
+  try {
+    const d = await tjson(`/api/tune/runs?node=${encodeURIComponent(name)}`, { token: true });
+    T.runs[name] = d.runs || [];
+    const live = T.runs[name].find((r) => r.state === "running");
+    if (attach && live && !(T.term && T.term.run === live.run)) openRun(name, live.run);
+  } catch (e) { T.runs[name] = { error: String(e.message || e) }; }
+  if (S.tab === "tune" && T.node === name) renderPanel();
+}
+function tuneLock(msg) {
+  T.token = ""; T.msg = msg || "";
+  try { sessionStorage.removeItem("Pi-Fleet.tuneToken"); } catch (e) {}
+  if (S.tab === "tune") renderPanel();
+}
+// ANSI colours from pi-tune (PI_TUNE_COLOR=1) -> spans. Diff lines get their own colours.
+function ansi(text) {
+  let open = [], out = "";
+  for (const part of text.split(/(\x1b\[[0-9;]*m)/)) {
+    const m = part.match(/^\x1b\[([0-9;]*)m$/);
+    if (m) {
+      for (const c of (m[1] || "0").split(";")) {
+        if (c === "0" || c === "") { out += "</span>".repeat(open.length); open = []; }
+        else if (/^(1|2|3[1-6])$/.test(c)) { out += `<span class="a${c}">`; open.push(c); }
+      }
+      continue;
+    }
+    out += part.split("\n").map((line) => {
+      const t = esc(line);
+      if (/^[+](?![+]{2} )/.test(line)) return `<span class="add">${t}</span>`;
+      if (/^-(?!-- )/.test(line)) return `<span class="del">${t}</span>`;
+      return t;
+    }).join("\n");
+  }
+  return out + "</span>".repeat(open.length);
+}
+function openRun(name, run) {
+  clearTimeout(T.follow);
+  T.termTop = null;
+  T.term = { node: name, run, html: "", raw: "", offset: 0, state: "running", exit: null, rollback: null, reboot: false, action: "" };
+  if (S.tab === "tune") renderPanel();
+  followRun();
+}
+async function followRun() {
+  const t = T.term; if (!t) return;
+  let d;
+  try { d = await tjson(`/api/tune/log?node=${encodeURIComponent(t.node)}&run=${encodeURIComponent(t.run)}&offset=${t.offset}`, { token: true }); }
+  catch (e) { if (T.term === t) { t.error = String(e.message || e); if (S.tab === "tune") renderPanel(); T.follow = setTimeout(followRun, 5000); } return; }
+  if (T.term !== t) return;
+  t.error = null;
+  const text = d.data.replace(/^@@exit \d+\n?/m, "");
+  t.raw += text; t.offset = d.offset; t.action = d.action;
+  const el = $("#term");
+  const stick = !el || el.scrollHeight - el.scrollTop - el.clientHeight < 40;
+  if (text) { t.html = ansi(t.raw); if (el) { el.innerHTML = t.html || `<span class="dim">waiting for output…</span>`; if (stick) el.scrollTop = el.scrollHeight; } }
+  const was = t.state;
+  Object.assign(t, { state: d.state, exit: d.exit, rollback: d.rollback, reboot: d.reboot });
+  if (d.state === "running" || d.data.length >= 65536) { if (was !== d.state) renderTermBar(); T.follow = setTimeout(followRun, d.data ? 50 : TUNE_POLL_MS); return; }
+  renderTermBar();
+  // Finished: refresh the findings and the run list so the table shows what changed.
+  if (d.action !== "dry-run") loadReport(true);
+  loadRuns(false);
+}
+function renderTermBar() { const b = $("#termbar"); if (b) b.outerHTML = termBar(); tuneWire(); }
+function termBar() {
+  const t = T.term;
+  if (!t) return `<div class="termbar" id="termbar"><span class="meta">Nothing running. Pick changes above and start a dry run or apply them.</span></div>`;
+  const what = t.action === "revert" ? "rollback" : t.action === "dry-run" ? "dry run" : t.action === "apply" ? "apply" : "run";
+  const stt = t.state === "running" ? st("warn", "running…") : t.state === "lost" ? st("bad", "stopped without finishing") :
+    t.exit === 0 ? st("good", "finished OK") : st("bad", `failed (exit ${t.exit})`);
+  const rb = t.state === "done" && t.rollback && t.action === "apply" ? `<button type="button" class="danger" data-tact="revert" data-ts="${esc(t.rollback)}">Roll back this run</button>` : "";
+  return `<div class="termbar" id="termbar"><span class="seg"><span class="mono">${esc(t.node)} · ${what} · ${esc(t.run)}</span>${stt}${t.reboot ? st("warn", "reboot needed to finish") : ""}${t.error ? st("bad", t.error) : ""}</span><span class="seg">${rb}</span></div>`;
+}
+function pTune(D) {
+  const n = tnode();
+  if (!n) return `<div class="card empty">No Pis with an agent in nodes.json.</div>`;
+  const name = n.name, rep = T.report[name], sel = T.sel[name] || new Set(), busy = T.term && T.term.state === "running";
+  const pis = `<span class="seg"><span class="meta">Pi</span>${D.nodes.filter((x) => x.agent).map((x) =>
+    `<button type="button" data-tact="node" data-node="${esc(x.name)}" aria-pressed="${x.name === name}">${esc(x.name)}</button>`).join("")}</span>`;
+  const lock = T.token ? `<span class="seg">${st("good", "unlocked for this tab")}<button type="button" data-tact="lock">Lock</button></span>`
+    : `<form class="seg" id="unlock"><input type="password" id="tok" placeholder="Tune token" autocomplete="off" aria-label="Tune token"><button type="submit">Unlock</button>${T.msg ? st("bad", T.msg) : ""}</form>`;
+  const top = `<div class="seg" style="justify-content:space-between;width:100%">${pis}${lock}</div>`;
+
+  let findings;
+  if (!rep || T.loading[name] && !rep.checks) findings = `<div class="empty">Running <span class="mono">pi-tune --report</span> on ${esc(name)}… (up to a minute on a Pi 3B)</div>`;
+  else if (rep.error) findings = `<div class="empty">${st("bad", rep.error)}</div>`;
+  else if (rep.installed === false) findings = `<div class="empty">pi-tune isn't installed on ${esc(name)}. On the Pi, from the Pi-Fleet checkout:<br><span class="mono">sudo ./agent/install-agent.sh --tune on</span></div>`;
+  else {
+    const order = { tune: 0, ok: 1, na: 2 };
+    const rows = rep.checks.filter((c) => c.state !== "na" || T.showNa).sort((a, b) => order[a.state] - order[b.state]).map((c) => {
+      const box = c.state === "tune" ? `<input type="checkbox" data-id="${esc(c.id)}" ${sel.has(c.id) ? "checked" : ""} ${T.token && !busy ? "" : "disabled"} aria-label="Select ${esc(c.title)}">` : "";
+      const status = c.state === "tune" ? st("warn", "can improve") : c.state === "ok" ? st("good", "already good") : st("off", "n/a");
+      return `<tr><td style="width:24px">${box}</td><td><b>${esc(c.title)}</b><div class="mono muted">${esc(c.id)}</div></td><td><span class="risk ${esc(c.risk)}">${esc(c.risk)}</span></td><td>${status}</td><td class="muted" style="font-size:12px">${c.state === "tune" ? esc(c.why) : ""}</td></tr>`;
+    }).join("");
+    const pending = rep.checks.filter((c) => c.state === "tune").length, na = rep.checks.filter((c) => c.state === "na").length;
+    const chosen = rep.checks.filter((c) => c.state === "tune" && sel.has(c.id));
+    const can = T.token && chosen.length && !busy;
+    const p = rep.probe || {};
+    findings = `<p class="sub">${esc(p.model || "")} · ${esc(p.distro || "")}${p.armbian ? " (Armbian)" : ""} · root ${esc(p.root || "?")}${p.mlat ? " · MLAT workload" : ""} · checked ${ago(rep.ts)}<br>${(p.guarding || []).length ? `Guarding ${p.guarding.map(esc).join(", ")}: if one of these stops during a run, the run rolls itself back.` : "No guarded services detected on this Pi."}</p>
+      <div class="scroll"><table><thead><tr><th scope="col"></th><th scope="col">Check</th><th scope="col">Risk</th><th scope="col">Status</th><th scope="col">Why</th></tr></thead><tbody>${rows}</tbody></table></div>
+      <div class="seg" style="justify-content:space-between;width:100%;margin-top:12px">
+        <span class="seg"><span class="meta">${pending} can improve · ${chosen.length} selected</span>${na ? `<button type="button" data-tact="na">${T.showNa ? "Hide" : "Show"} ${na} not applicable</button>` : ""}</span>
+        <span class="seg"><button type="button" data-tact="refresh" ${T.loading[name] ? "disabled" : ""}>${T.loading[name] ? "Checking…" : "Re-check"}</button>
+        <button type="button" data-tact="dry" ${can ? "" : "disabled"}>Dry run</button>
+        <button type="button" class="primary" data-tact="apply" ${can ? "" : "disabled"}>Apply ${chosen.length || ""}…</button></span></div>
+      ${T.token ? "" : `<p class="sub" style="margin:8px 0 0">Unlock with the tune token to choose and apply changes.</p>`}`;
+  }
+
+  const runs = T.runs[name];
+  let hist = "";
+  if (T.token && Array.isArray(runs)) {
+    const rr = runs.slice(0, 10).map((r) => {
+      const res = r.state === "running" ? st("warn", "running") : r.state === "lost" ? st("bad", "stopped") : r.exit === 0 ? st("good", "OK") : st("bad", "exit " + r.exit);
+      const what = r.action === "revert" ? `rollback to ${esc(r.ts)}` : `${esc(r.action)}: ${esc((r.ids || []).join(", "))}`;
+      return `<tr><td class="mono">${esc(r.run)}</td><td>${what}</td><td>${res}${r.reboot ? " " + st("warn", "reboot") : ""}</td><td><button type="button" data-tact="view" data-run="${esc(r.run)}">View</button></td></tr>`;
+    }).join("");
+    hist += `<h2 style="margin-top:4px">Runs from the dashboard</h2>${rr ? `<div class="scroll"><table><thead><tr><th scope="col">Run</th><th scope="col">What</th><th scope="col">Result</th><th scope="col"></th></tr></thead><tbody>${rr}</tbody></table></div>` : `<div class="empty">None yet</div>`}`;
+  } else if (T.token && runs && runs.error) hist += `<div class="empty">${st("bad", runs.error)}</div>`;
+  const rbs = rep && rep.rollbacks || [];
+  if (rbs.length) hist += `<h2 style="margin-top:16px">Rollback points <span class="src">pi-tune backups</span></h2><p class="sub">Every apply, from here or a shell, leaves one. Rolling back restores the files that run changed and undoes its service changes.</p>
+    <div class="scroll"><table><thead><tr><th scope="col">Point</th><th scope="col">Changes in it</th><th scope="col"></th></tr></thead><tbody>${rbs.map((b) =>
+      `<tr><td class="mono">${esc(b.ts)}</td><td class="mono">${esc(b.applied || "—")}</td><td><button type="button" class="danger" data-tact="revert" data-ts="${esc(b.ts)}" ${T.token && !busy ? "" : "disabled"}>Roll back</button></td></tr>`).join("")}</tbody></table></div>`;
+
+  const t = T.term && T.term.node === name ? T.term : null;
+  const term = `<section class="card"><h2>Terminal <span class="src">watch-only · Pi-Fleet-tune</span></h2><p class="sub">Live output from pi-tune on ${esc(name)}. It runs as its own systemd unit, so closing this page doesn't stop it.</p>
+    ${t ? termBar() : `<div class="termbar" id="termbar"><span class="meta">Nothing running. Pick changes above and start a dry run or apply them.</span></div>`}
+    <pre class="term" id="term" tabindex="0" aria-label="pi-tune output" aria-live="polite">${t ? t.html || `<span class="dim">waiting for output…</span>` : `<span class="dim">$ pi-tune --apply --ids …</span>`}</pre></section>`;
+  return `<div class="tune" style="display:flex;flex-direction:column;gap:16px">${top}
+    <section class="card"><h2>Findings · ${esc(name)} <span class="src">pi-tune ${esc(rep && rep.version || "")} via agent</span></h2>${findings}</section>
+    ${term}${hist ? `<section class="card">${hist}</section>` : ""}</div>`;
+}
+const TACTIONS = {
+  node(el) { T.node = el.dataset.node; store.set("tunenode", T.node); renderPanel(); tuneOpen(); },
+  lock() { tuneLock(""); },
+  na() { T.showNa = !T.showNa; renderPanel(); },
+  refresh() { loadReport(true); },
+  dry() { startRun("dry-run"); },
+  apply() { startRun("apply"); },
+  view(el) { openRun(T.node, el.dataset.run); },
+  async revert(el) {
+    const ts = el.dataset.ts;
+    if (!confirm(`Roll back ${T.node} to how it was before run ${ts}?\n\nThis restores the files that run changed and undoes its service changes. A reboot may be needed afterwards.`)) return;
+    try { const d = await tjson(`/api/tune/run?node=${encodeURIComponent(T.node)}`, { method: "POST", token: true, body: { action: "revert", ts } }); openRun(T.node, d.run); }
+    catch (e) { alert("Couldn't start the rollback: " + e.message); }
+  },
+};
+async function startRun(action) {
+  const rep = T.report[T.node], sel = T.sel[T.node] || new Set();
+  const chosen = rep.checks.filter((c) => c.state === "tune" && sel.has(c.id));
+  if (!chosen.length) return;
+  if (action === "apply") {
+    const risky = chosen.filter((c) => c.risk !== "low");
+    if (!confirm(`Apply ${chosen.length} change(s) on ${T.node}?\n\n${chosen.map((c) => `  • ${c.title} [${c.risk}]`).join("\n")}\n\n` +
+      (risky.length ? `${risky.length} of these are ${risky.some((c) => c.risk === "high") ? "medium/high" : "medium"} risk. Consider a dry run first.\n\n` : "") +
+      "Every file is backed up first. If a guarded service stops, the run rolls itself back.")) return;
+  }
+  try { const d = await tjson(`/api/tune/run?node=${encodeURIComponent(T.node)}`, { method: "POST", token: true, body: { action, ids: chosen.map((c) => c.id) } }); openRun(T.node, d.run); }
+  catch (e) { alert(`Couldn't start the ${action === "apply" ? "apply" : "dry run"}: ${e.message}`); loadRuns(true); }
+}
+function tuneWire() {
+  const p = $("#panel");
+  p.querySelectorAll("[data-tact]").forEach((el) => el.onclick = () => TACTIONS[el.dataset.tact](el));
+  p.querySelectorAll(".tune td input[type=checkbox]").forEach((el) => el.onchange = () => {
+    const s = T.sel[T.node] || (T.sel[T.node] = new Set());
+    el.checked ? s.add(el.dataset.id) : s.delete(el.dataset.id);
+    renderPanel();
+  });
+  const f = $("#unlock");
+  if (f) f.onsubmit = (e) => {
+    e.preventDefault();
+    const v = $("#tok").value.trim(); if (!v) return;
+    T.token = v; T.msg = ""; try { sessionStorage.setItem("Pi-Fleet.tuneToken", v); } catch (err) {}
+    renderPanel(); loadRuns(true);
+  };
+  // Keep the terminal pinned to the newest line unless you've scrolled up to read something.
+  const term = $("#term");
+  if (term) {
+    if (T.termTop == null) term.scrollTop = term.scrollHeight; else term.scrollTop = T.termTop;
+    term.onscroll = () => { T.termTop = term.scrollHeight - term.scrollTop - term.clientHeight < 40 ? null : term.scrollTop; };
+  }
+}
+
+poll().then(() => { if (S.tab === "tune") tuneOpen(); });
 </script>
 </body>
 </html>

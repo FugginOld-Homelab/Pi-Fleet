@@ -2,6 +2,7 @@
 """Pi-Fleet agent: a small, read-only, stdlib-only metrics endpoint for one Raspberry Pi.
 
 GET /api/node   (Authorization: Bearer <AGENT_TOKEN>)  -> one JSON snapshot of this Pi
+GET /api/tune   (Bearer AGENT_TOKEN, ?refresh=1)        -> pi-tune findings (`pi-tune.sh --report --json`), cached 10 min
 GET /healthz    (no auth)                              -> "ok"
 
 What it reads (every source is optional; a missing one is reported as null):
@@ -20,13 +21,14 @@ Settings come from the environment (/etc/Pi-Fleet/agent.env under systemd).
 import glob, hmac, http.client, json, os, re, shlex, socket, subprocess, threading, time
 from http.server import ThreadingHTTPServer, BaseHTTPRequestHandler
 
-VERSION = "0.2.0"
+VERSION = "0.3.0"
 BIND = os.environ.get("BIND", "0.0.0.0")
 PORT = int(os.environ.get("PORT", "8822"))
 TOKEN = os.environ.get("AGENT_TOKEN", "")
 ROLE = os.environ.get("ROLE", "")
 UNBOUND_CMD = os.environ.get("UNBOUND_CMD", "")
 DOCKER_SOCK = os.environ.get("DOCKER_SOCK", "/var/run/docker.sock")
+PI_TUNE_DIR = os.environ.get("PI_TUNE_DIR", "/opt/pi-tune")
 SAMPLE_SECONDS = 5
 
 
@@ -378,6 +380,24 @@ _c_throttle = Cached(_throttled, 5)
 _c_volts = Cached(_volts, 30)
 
 
+def _tune():
+    """pi-tune's report (read-only: --report never changes anything)."""
+    exe = os.path.join(PI_TUNE_DIR, "pi-tune.sh")
+    if not os.path.isfile(exe):
+        return {"installed": False}
+    try:
+        r = subprocess.run(["bash", exe, "--report", "--json", "--no-tui"], capture_output=True, text=True, timeout=60,
+                           env={"PATH": "/usr/local/sbin:/usr/local/bin:/usr/sbin:/usr/bin:/sbin:/bin", "HOME": "/tmp", "LANG": "C.UTF-8"})
+        d = json.loads(r.stdout)
+    except (OSError, subprocess.SubprocessError, ValueError) as e:
+        return {"installed": True, "error": f"pi-tune report failed: {str(e)[:160]}"}
+    d["installed"] = True
+    return d
+
+
+_c_tune = Cached(_tune, 600)
+
+
 def snapshot():
     mi = {}
     for line in (_read("/proc/meminfo", "") or "").splitlines():
@@ -427,12 +447,18 @@ class Handler(BaseHTTPRequestHandler):
     def do_GET(self):
         if self.path == "/healthz":
             return self._send(200, b"ok", "text/plain")
-        if self.path.split("?")[0] != "/api/node":
+        path, _, query = self.path.partition("?")
+        if path not in ("/api/node", "/api/tune"):
             return self._send(404, {"error": "not found"})
         if TOKEN:
             got = self.headers.get("Authorization", "")
             if not hmac.compare_digest(got.encode(), f"Bearer {TOKEN}".encode()):
                 return self._send(401, {"error": "bad or missing token"})
+        if path == "/api/tune":
+            if "refresh=1" in query.split("&"):
+                with _c_tune.lock:
+                    _c_tune.at = 0
+            return self._send(200, _c_tune.get())
         self._send(200, snapshot())
 
     def log_message(self, *a):

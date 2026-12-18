@@ -4,7 +4,7 @@ A live, single-page dashboard for a small fleet of Raspberry Pis and the Pi-hole
 Same idea and look as [vpsdashboard](https://github.com/FugginOld-Homelab/vpsdashboard): stdlib-only Python,
 no build step, light/dark theme, works on a phone and installs as an app.
 
-Tabs: **Overview**, **DNS**, **Clients**, **Hardware**, **Maintenance**, under 6 summary tiles and a banner
+Tabs: **Overview**, **DNS**, **Clients**, **Hardware**, **Maintenance**, **Tune**, under 6 summary tiles and a banner
 that lists anything that needs a look (click a line to jump to its tab).
 
 ```
@@ -14,7 +14,10 @@ that lists anything that needs a look (click a line to jump to its tab).
 │ (systemd, read-only)     │   Bearer token   │  read-only, uid 65534) :8821 │
 ├──────────────────────────┤                  │  SQLite history in ./data    │
 │ Pi-hole v6 API  :8811    │◀─────────────────│                              │
-└──────────────────────────┘   app password   └──────────────────────────────┘
+├──────────────────────────┤   app password   │                              │
+│ Pi-Fleet-tune   :8823    │◀─────────────────│  (passes your tune token     │
+│ (optional, runs pi-tune) │   tune token     │   through, never stores it)  │
+└──────────────────────────┘                  └──────────────────────────────┘
 ```
 
 ## What it shows and where the data comes from
@@ -122,6 +125,8 @@ web port (8811) on the resolvers. Example with a `tag:vps` VPS and named hosts:
 	// VPS → Pi-Fleet: agent on every Pi, Pi-hole API on the two resolvers.
 	{"src": ["tag:vps"], "dst": ["adsb-pi", "pihole-dns1", "pihole-dns2"], "ip": ["tcp:8822"]},
 	{"src": ["tag:vps"], "dst": ["pihole-dns1", "pihole-dns2"], "ip": ["tcp:8811"]},
+	// Only if you use the Tune tab: the tune runner on every Pi.
+	// {"src": ["tag:vps"], "dst": ["adsb-pi", "pihole-dns1", "pihole-dns2"], "ip": ["tcp:8823"]},
 ],
 "tests": [
 	{
@@ -153,6 +158,40 @@ The drift table already tells you whether the Pi-holes match. To also see the ne
 state, run a read-only Docker API proxy next to it, for example
 [docker-socket-proxy](https://github.com/Tecnativa/docker-socket-proxy) with `CONTAINERS=1` and everything
 else off, and set `DOCKER_API=http://<host>:2375` in `.env`. Never expose the raw Docker socket.
+
+## Tune tab (pi-tune)
+
+The **Tune** tab runs [pi-tune](https://github.com/FugginOld-Homelab/pi-tune) on a Pi: the audit
+(journal caps, noatime, zram, chrony for MLAT and so on) as a table, then a watch-only terminal that streams the
+dry run or apply live, with a **Roll back** button for every run.
+
+It is off until you turn it on per Pi, because it is the one part of Pi-Fleet that changes the Pis:
+
+```bash
+cd ~/Pi-Fleet && git pull
+sudo ./agent/install-agent.sh --tune on                         # first Pi: prints a new tune token
+sudo ./agent/install-agent.sh --tune on --tune-token <token>     # the others
+```
+
+That clones pi-tune to `/opt/pi-tune` (updated with Pi-Fleet's auto-update) and starts `Pi-Fleet-tune` on port
+**8823**. On a VPS dashboard, add the 8823 grant shown above. In the tab, type the tune token to unlock it.
+
+How it stays contained:
+
+- **Two tokens.** Findings come from the read-only agent with the normal `AGENT_TOKEN`. Changes need the tune
+  token, which the dashboard **never stores**: the page keeps it in that browser tab only (sessionStorage) and
+  sends it with each request. Someone who gets into the dashboard host can't change your Pis with what's on disk.
+- **No commands.** `Pi-Fleet-tune` only starts `pi-tune.sh --apply [--dry-run] --ids <ids>` with IDs pi-tune
+  itself lists, or `--revert <timestamp>`. Nothing typed in the page reaches a shell.
+- **Runs survive the page.** Each run is a transient systemd unit (`Pi-Fleet-tune-run-*`), so closing the tab,
+  losing Wi-Fi or restarting the runner doesn't kill an apply halfway. Reopen the tab and it re-attaches.
+  `journalctl -u 'Pi-Fleet-tune-run-*'` and `/var/lib/Pi-Fleet/tune/*.log` keep the output.
+- **pi-tune's own safety net still applies.** Every file is backed up first; a service that was running before
+  (ssh, tailscaled, docker, readsb, pihole-FTL, unbound, …) and isn't after makes the run roll itself back;
+  one run at a time per Pi, whether started here or from a shell.
+
+`"tune": false` on a node in `nodes.json` hides it from the tab; `"tune": "http://host:port"` points somewhere
+else (default: the agent's host on `TUNE_PORT`, 8823). `sudo ./agent/install-agent.sh --tune off` stops the runner.
 
 ## Auto-update
 
@@ -237,8 +276,9 @@ so the history database is copied consistently.
 
 ```bash
 # on each Pi
-sudo systemctl disable --now Pi-Fleet-agent Pi-Fleet-update.timer Pi-Fleet-backup.timer
+sudo systemctl disable --now Pi-Fleet-agent Pi-Fleet-tune Pi-Fleet-update.timer Pi-Fleet-backup.timer
 sudo rm -r /usr/local/sbin/Pi-Fleet-* /etc/systemd/system/Pi-Fleet-* /etc/Pi-Fleet /var/lib/Pi-Fleet
+sudo rm -r /opt/pi-tune      # if you used the Tune tab (its backups stay in /var/backups/pi-tune)
 # on the Docker host
 cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 ```
@@ -248,6 +288,8 @@ cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 | Symptom | Check |
 |---|---|
 | A Pi shows "agent unreachable" | `systemctl status Pi-Fleet-agent` on the Pi; firewall on port 8822; the URL in `nodes.json` |
+| Tune tab: "cannot reach …:8823" | `systemctl status Pi-Fleet-tune` on the Pi (installed with `--tune on`?); the 8823 grant for the VPS |
+| Tune tab: "That tune token was refused." | `sudo grep TUNE_TOKEN /etc/Pi-Fleet/tune.env` on the Pi; it differs from `AGENT_TOKEN` |
 | From the VPS every check prints `000`, but `tailscale ping` to the Pi works | your tailnet policy doesn't grant the VPS ports 8822 / 8811 (see "On a VPS" above) |
 | Opening the page by Tailscale IP gives an empty 404 | `tailscale serve` routes by hostname: use `http://<vps-name>:8821`, not the 100.x address |
 | `curl http://<vps-name>:8821` on the VPS itself prints `000` | normal: on the VPS that name isn't the Tailscale address; test with `127.0.0.1:8821` there |
@@ -266,6 +308,7 @@ cd /opt/stacks/Pi-Fleet && docker compose down   # then delete the folder
 
 No dependencies. Run the agent with `AGENT_TOKEN=t PORT=8822 python3 agent/Pi-Fleet-agent.py`
 and the dashboard with `NODES_FILE=nodes.json DATA_DIR=./data AGENT_TOKEN=t python3 dashboard/app/server.py`.
+The tune runner: `TUNE_TOKEN=t TUNE_PORT=8823 PI_TUNE_DIR=../pi-tune RUN_DIR=/tmp/tune python3 agent/Pi-Fleet-tune.py` (needs systemd).
 CI runs ruff, ShellCheck and a syntax check of the page's script.
 
 ## License

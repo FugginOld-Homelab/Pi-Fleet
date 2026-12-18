@@ -11,7 +11,7 @@ jobs:
         with:
           python-version: "3.13"
       - name: Python syntax
-        run: python -m py_compile agent/Pi-Fleet-agent.py dashboard/app/server.py host/Pi-Fleet-update.py host/Pi-Fleet-schedule.py
+        run: python -m py_compile agent/Pi-Fleet-agent.py agent/Pi-Fleet-tune.py dashboard/app/server.py host/Pi-Fleet-update.py host/Pi-Fleet-schedule.py
       - name: Ruff
         run: pipx run ruff check --select E9,F agent dashboard host
       - name: ShellCheck
