@@ -317,10 +317,15 @@ function renderTiles(D) {
 
 function renderPanel() {
   const D = S.data; if (!D) return;
+  // The Tune panel redraws when its findings arrive (up to a minute on a Pi 3B), often while the
+  // token is half-typed. Carry the box's text, focus and cursor across the redraw.
+  const tok = $("#tok"), keep = tok ? { v: tok.value, f: document.activeElement === tok, s: tok.selectionStart } : null;
   const P = { overview: pOverview, dns: pDns, clients: pClients, hardware: pHardware, maintenance: pMaint, tune: pTune }[S.tab] || pOverview;
   $("#panel").innerHTML = `<div style="display:flex;flex-direction:column;gap:16px">${P(D)}</div>`;
   $("#panel").querySelectorAll("[data-act]").forEach((el) => el.onclick = () => ACTIONS[el.dataset.act](el));
   if (S.tab === "tune") tuneWire();
+  const tok2 = $("#tok");
+  if (keep && tok2) { tok2.value = keep.v; if (keep.f) { tok2.focus(); try { tok2.setSelectionRange(keep.s, keep.s); } catch (e) {} } }
   drawCharts();
 }
 
@@ -746,7 +751,8 @@ function tuneWire() {
   const f = $("#unlock");
   if (f) f.onsubmit = (e) => {
     e.preventDefault();
-    const v = $("#tok").value.trim(); if (!v) return;
+    const v = $("#tok").value.trim();
+    if (!v) { T.msg = "Type the tune token first."; renderPanel(); $("#tok").focus(); return; }
     T.token = v; T.msg = ""; try { sessionStorage.setItem("Pi-Fleet.tuneToken", v); } catch (err) {}
     renderPanel(); loadRuns(true);
   };
